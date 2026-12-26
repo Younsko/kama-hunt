@@ -1,3 +1,7 @@
 /target
 Cargo.lock
 *.log
+blood/.blood/
+blood/blood.lock
+blood/kama-hunt-blood
+blood/kama-hunt-blood.exe

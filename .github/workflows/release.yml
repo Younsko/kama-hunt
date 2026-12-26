@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  test:
+  test-rust:
     name: Rust Tests
     runs-on: ubuntu-latest
     steps:
@@ -24,19 +24,19 @@ jobs:
       - name: Run cargo test
         run: cargo test
 
-  build:
-    name: Build (${{ matrix.artifact }})
-    needs: test
+  build-rust:
+    name: Rust Build (${{ matrix.artifact }})
+    needs: test-rust
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            artifact: draco-hunt-windows-x64.exe
-            bin: target/release/draco-hunt.exe
+            artifact: kama-hunt-windows-x64.exe
+            bin: target/release/kama-hunt.exe
           - os: ubuntu-latest
-            artifact: draco-hunt-linux-x64
-            bin: target/release/draco-hunt
+            artifact: kama-hunt-linux-x64
+            bin: target/release/kama-hunt
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -55,9 +55,34 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
 
+  build-blood:
+    name: Blood Check, Test & Build (Linux x64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and Linux GUI deps
+        run: sudo apt-get update && sudo apt-get install -y clang libxcb1-dev libx11-dev libwayland-dev libxkbcommon-dev
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test, and build Blood edition
+        working-directory: blood
+        run: |
+          blood pkg fetch
+          blood check
+          blood test
+          blood build -o ../kama-hunt-blood-linux-x64
+      - name: Upload Blood binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kama-hunt-blood-linux-x64
+          path: kama-hunt-blood-linux-x64
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build-rust, build-blood]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -69,7 +94,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          name: "DracoHunt ${{ github.ref_name }}"
+          name: "KamaHunt ${{ github.ref_name }}"
           files: |
-            dist/draco-hunt-windows-x64.exe
-            dist/draco-hunt-linux-x64
+            dist/kama-hunt-windows-x64.exe
+            dist/kama-hunt-linux-x64
+            dist/kama-hunt-blood-linux-x64

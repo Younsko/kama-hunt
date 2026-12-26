@@ -1,0 +1,626 @@
+namespace kama_hunt
+
+@derive(Copy, Eq)
+pub enum Tab {
+    Hunt
+    Chrono
+    Sync
+}
+
+pub enum Msg {
+    SelectTab(Tab)
+    TogglePin
+    ToggleCompact
+    SetXText(str)
+    SetYText(str)
+    SetDirection(Direction)
+    SetQuery(str)
+    TogglePhorreur
+    ApplyMatch(str, Coord, i64)
+    PhorreurJump(i64)
+    UndoStep
+    ResetHunt
+    FinishHunt
+    CopyTravel
+    ToggleChrono
+    AddGain(i64)
+    AddCost(i64)
+    CycleActivity
+    SaveChrono
+    ResetChrono
+    SyncDbi
+    Tick
+    Quit
+}
+
+pub struct AppState {
+    pub tab: Tab
+    pub pinned: bool
+    pub compact: bool
+    pub db: ClueDatabase
+    pub coord: Coord
+    pub x_text: str
+    pub y_text: str
+    pub direction: Direction
+    pub query: str
+    pub phorreur: bool
+    pub steps: Vec<HuntStep>
+    pub toast: str
+    pub chrono: ChronoTracker
+    pub tick_count: u64
+    pub now_elapsed_secs: u64
+    pub now_kph: i64
+    pub now_hunts_ph_x10: u64
+}
+
+pub fn AppState.new() -> AppState {
+    AppState {
+        tab: .Hunt,
+        pinned: true,
+        compact: false,
+        db: ClueDatabase.bootstrap(),
+        coord: Coord.new(4, -12),
+        x_text: "4",
+        y_text: "-12",
+        direction: .North,
+        query: "",
+        phorreur: false,
+        steps: [],
+        toast: "Prêt • Démo Astrub chargée (clique ⟳ Sync DBI pour toute la carte)",
+        chrono: ChronoTracker.new(),
+        tick_count: 0,
+        now_elapsed_secs: 0,
+        now_kph: 0,
+        now_hunts_ph_x10: 0,
+    }
+}
+
+pub fn AppState.refresh_chrono_view(mut s: AppState) needs { std.sys.Clock } {
+    s.now_elapsed_secs = s.chrono.elapsed_secs()
+    s.now_kph = s.chrono.kamas_per_hour()
+    s.now_hunts_ph_x10 = s.chrono.hunts_per_hour_x10()
+}
+
+pub fn cache_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let dir = "${home}/.config/kama-hunt-blood"
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    dir
+}
+
+pub fn copy_to_clipboard(text: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    let safe = text.replace("'", "")
+    let script = "printf '%s' '${safe}' | (wl-copy 2>/dev/null || xclip -selection clipboard 2>/dev/null || pbcopy 2>/dev/null || clip.exe 2>/dev/null)"
+    let cmd = std.sys.shell_command(script)
+    let res: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    res.is_some()
+}
+
+pub fn sync_dbi_via_curl(cache_file: str) -> Option<ClueDatabase> needs { std.sys.Process, std.sys.Fs } {
+    let cmd = std.sys.command("curl")
+    std.sys.arg(mut cmd, "-fsSL")
+    std.sys.arg(mut cmd, "--max-time")
+    std.sys.arg(mut cmd, "15")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, cache_file)
+    std.sys.arg(mut cmd, "https://api.dofusbatteriesincluded.fr/treasure-solver/clues/export")
+    let res: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if res.is_none() {
+        return .None
+    }
+    let raw = std.sys.Fs.read_text(cache_file) catch { _ => return .None }
+    let db = ClueDatabase.from_dbi_json(raw, "DBI API (MIT)") catch { _ => return .None }
+    .Some(db)
+}
+
+pub fn apply_msg(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    match move msg {
+        .SelectTab(t) => s.tab = t
+        .TogglePin => {
+            s.pinned = !s.pinned
+            s.toast = if s.pinned { "Overlay épinglé au-dessus (HUD)" } else { "Fenêtre standard" }
+        }
+        .ToggleCompact => s.compact = !s.compact
+        .SetXText(txt) => {
+            s.x_text = txt.clone()
+            let parsed = std.num.parse_i64(txt.trim()) catch { _ => return }
+            if MapAxis.check(parsed) is .Some(v) {
+                s.coord = Coord.new(v, s.coord.y)
+            }
+        }
+        .SetYText(txt) => {
+            s.y_text = txt.clone()
+            let parsed = std.num.parse_i64(txt.trim()) catch { _ => return }
+            if MapAxis.check(parsed) is .Some(v) {
+                s.coord = Coord.new(s.coord.x, v)
+            }
+        }
+        .SetDirection(d) => s.direction = d
+        .SetQuery(q) => s.query = q
+        .TogglePhorreur => s.phorreur = !s.phorreur
+        .ApplyMatch(label, target, dist) => {
+            s.steps.push(HuntStep {
+                from: s.coord,
+                direction: s.direction,
+                clue_label: label,
+                to: target,
+                distance: dist,
+            })
+            s.coord = target
+            s.x_text = "${target.x}"
+            s.y_text = "${target.y}"
+            s.query = ""
+            s.phorreur = false
+            let travel = target.travel_command()
+            let copied = copy_to_clipboard(travel)
+            s.toast = if copied { "Copié : ${travel}" } else { "Pos : ${travel}" }
+        }
+        .PhorreurJump(dist_raw) => {
+            if HuntDistance.check(dist_raw) is .Some(d) {
+                let target = s.coord.step(s.direction, d)
+                s.steps.push(HuntStep {
+                    from: s.coord,
+                    direction: s.direction,
+                    clue_label: "Phorreur",
+                    to: target,
+                    distance: dist_raw,
+                })
+                s.coord = target
+                s.x_text = "${target.x}"
+                s.y_text = "${target.y}"
+                s.phorreur = false
+                let travel = target.travel_command()
+                let copied = copy_to_clipboard(travel)
+                s.toast = if copied { "Phorreur • Copié : ${travel}" } else { "Phorreur : ${travel}" }
+            }
+        }
+        .UndoStep => {
+            let popped = try s.steps.pop()
+            if popped is .Ok(prev) {
+                s.coord = prev.from
+                s.x_text = "${prev.from.x}"
+                s.y_text = "${prev.from.y}"
+                s.direction = prev.direction
+                s.toast = "Retour à ${prev.from.bracket()}"
+            }
+        }
+        .ResetHunt => {
+            s.steps.clear()
+            s.query = ""
+            s.phorreur = false
+            s.toast = "Nouvelle chasse prête"
+        }
+        .FinishHunt => {
+            s.chrono.ensure_started()
+            s.chrono.hunts_completed += 1
+            s.steps.clear()
+            s.query = ""
+            s.refresh_chrono_view()
+            s.toast = "Chasse #${s.chrono.hunts_completed} validée !"
+        }
+        .CopyTravel => {
+            let travel = s.coord.travel_command()
+            let copied = copy_to_clipboard(travel)
+            s.toast = if copied { "Copié : ${travel}" } else { "Commande : ${travel}" }
+        }
+        .ToggleChrono => {
+            s.chrono.toggle()
+            s.refresh_chrono_view()
+        }
+        .AddGain(amount) => {
+            s.chrono.ensure_started()
+            s.chrono.gross_kamas += amount
+            s.refresh_chrono_view()
+        }
+        .AddCost(amount) => {
+            s.chrono.costs_kamas += amount
+            s.refresh_chrono_view()
+        }
+        .CycleActivity => {
+            s.chrono.activity_idx = (s.chrono.activity_idx + 1) % 6
+        }
+        .SaveChrono => {
+            if s.chrono.commit_session() is .Some(rec) {
+                let path = "${cache_dir()}/sessions.json"
+                let _ = try save_sessions(path, s.chrono.history)
+                s.refresh_chrono_view()
+                s.toast = "Session sauvée : ${format_kph_short(rec.kamas_per_hour())}"
+            }
+        }
+        .ResetChrono => {
+            s.chrono.reset()
+            s.refresh_chrono_view()
+            s.toast = "Chrono réinitialisé"
+        }
+        .SyncDbi => {
+            let path = "${cache_dir()}/clues_cache.json"
+            if sync_dbi_via_curl(path) is .Some(new_db) {
+                s.toast = "Sync DBI OK : ${new_db.clues.len()} indices / ${new_db.total_maps} maps"
+                s.db = new_db
+            } else {
+                s.toast = "Sync DBI impossible (vérifie réseau / curl)"
+            }
+        }
+        .Tick => {
+            s.tick_count += 1
+            s.refresh_chrono_view()
+        }
+        .Quit => cmds.quit()
+    }
+}
+
+// --- Dark Dofus 3 Palette ---
+
+fn c_bg() -> ui.Color { ui.Color.srgb(18u8, 20u8, 26u8, 1.0) }
+fn c_panel() -> ui.Color { ui.Color.srgb(26u8, 29u8, 38u8, 1.0) }
+fn c_card() -> ui.Color { ui.Color.srgb(33u8, 37u8, 49u8, 1.0) }
+fn c_hover() -> ui.Color { ui.Color.srgb(44u8, 50u8, 66u8, 1.0) }
+fn c_border() -> ui.Color { ui.Color.srgb(52u8, 58u8, 76u8, 1.0) }
+fn c_gold() -> ui.Color { ui.Color.srgb(238u8, 185u8, 68u8, 1.0) }
+fn c_emerald() -> ui.Color { ui.Color.srgb(58u8, 204u8, 138u8, 1.0) }
+fn c_emerald_bg() -> ui.Color { ui.Color.srgb(38u8, 62u8, 52u8, 1.0) }
+fn c_red() -> ui.Color { ui.Color.srgb(235u8, 92u8, 92u8, 1.0) }
+fn c_text() -> ui.Color { ui.Color.srgb(240u8, 243u8, 250u8, 1.0) }
+fn c_muted() -> ui.Color { ui.Color.srgb(148u8, 157u8, 178u8, 1.0) }
+
+pub fn draw_app(_id: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style {
+        bg: .Some(c_bg()),
+        pad: ui.Insets.all(8.0),
+        border_w: 1.0,
+        border: .Some(c_border()),
+        radius: 10.0,
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_card()),
+        border_w: 1.0,
+        border: .Some(c_border()),
+        radius: 8.0,
+        pad: ui.Insets.all(8.0),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(c_gold()),
+        font: ui.Font { size_pt: 14.0, face: 3u8 },
+    })
+    let muted_st = v.style(ui.Style {
+        color: .Some(c_muted()),
+        font: ui.Font { size_pt: 11.0 },
+    })
+    let text_st = v.style(ui.Style {
+        color: .Some(c_text()),
+        font: ui.Font { size_pt: 12.5 },
+    })
+    let gold_st = v.style(ui.Style {
+        color: .Some(c_gold()),
+        font: ui.Font { size_pt: 12.5, face: 3u8 },
+    })
+    let em_st = v.style(ui.Style {
+        color: .Some(c_emerald()),
+        font: ui.Font { size_pt: 12.0, face: 3u8 },
+    })
+    let btn_st = v.style(ui.Style {
+        bg: .Some(c_panel()),
+        hover_bg: .Some(c_hover()),
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+        font: ui.Font { size_pt: 11.5 },
+    })
+    let btn_active_st = v.style(ui.Style {
+        bg: .Some(c_emerald_bg()),
+        hover_bg: .Some(c_emerald_bg()),
+        border_w: 1.2,
+        border: .Some(c_emerald()),
+        color: .Some(c_emerald()),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+        font: ui.Font { size_pt: 11.5, face: 3u8 },
+    })
+    let btn_gold_st = v.style(ui.Style {
+        bg: .Some(c_panel()),
+        hover_bg: .Some(c_hover()),
+        border_w: 1.0,
+        border: .Some(c_gold()),
+        color: .Some(c_gold()),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+        font: ui.Font { size_pt: 11.5, face: 3u8 },
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c_panel()),
+        border_w: 1.0,
+        border: .Some(c_border()),
+        color: .Some(c_text()),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+        font: ui.Font { size_pt: 12.0 },
+    })
+
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: root_st }) { mut v =>
+        // --- Header Bar ---
+        v.row("header", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("brand", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.text("logo", "⚔ KamaHunt • Blood", title_st)
+                if s.chrono.running {
+                    v.text("live_kph", format_kph_short(s.now_kph), em_st)
+                }
+            }
+            v.row("win_ctrls", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                let pin_st = if s.pinned { btn_gold_st } else { btn_st }
+                v.button_styled("pin", if s.pinned { "📌 HUD" } else { "Pin" }, pin_st, .TogglePin)
+                v.button_styled("compact", if s.compact { "▸" } else { "▾" }, btn_st, .ToggleCompact)
+                v.button_styled("quit", "✕", btn_st, .Quit)
+            }
+        }
+
+        if s.compact {
+            v.row("compact_bar", ui.Box { w: .Fill, gap: 6.0, align: .Center, style: card_st }) { mut v =>
+                v.text("c_pos", s.coord.bracket(), gold_st)
+                v.button_styled("c_travel", s.coord.travel_command(), btn_gold_st, .CopyTravel)
+                v.button_styled("c_play", if s.chrono.running { "⏸" } else { "▶" }, btn_st, .ToggleChrono)
+                v.text("c_time", format_timer(s.now_elapsed_secs), muted_st)
+            }
+        } else {
+            // --- Tab Pills ---
+            v.row("tabs", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.button_styled("t_hunt", "🗺 Chasse", if s.tab == .Hunt { btn_gold_st } else { btn_st }, .SelectTab(.Hunt))
+                let chrono_lbl = if s.chrono.running { "⏱ ${format_timer(s.now_elapsed_secs)}" } else { "⏱ Chrono K/h" }
+                v.button_styled("t_chrono", chrono_lbl, if s.tab == .Chrono { btn_gold_st } else { btn_st }, .SelectTab(.Chrono))
+                v.button_styled("t_sync", "⚙ DBI", if s.tab == .Sync { btn_gold_st } else { btn_st }, .SelectTab(.Sync))
+            }
+
+            // --- Toast ---
+            if !s.toast.is_empty() {
+                let toast_st = v.style(ui.Style {
+                    bg: .Some(c_panel()),
+                    border_w: 1.0,
+                    border: .Some(c_emerald()),
+                    radius: 6.0,
+                    pad: ui.Insets.xy(8.0, 4.0),
+                })
+                v.row("toast_box", ui.Box { w: .Fill, style: toast_st }) { mut v =>
+                    v.text("toast_txt", s.toast, em_st)
+                }
+            }
+
+            match s.tab {
+                .Hunt => {
+                    // --- Position Card ---
+                    v.col("pos_card", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
+                        v.row("pos_row", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                            v.text("pos_lbl", "Pos", muted_st)
+                            v.field("x_in", "X", s.x_text, ui.FieldSpec { w: .Fixed { pt: 52.0 }, h: .Fixed { pt: 28.0 }, style: field_st }) { move t => Msg.SetXText(t) }
+                            v.text("comma", ",", muted_st)
+                            v.field("y_in", "Y", s.y_text, ui.FieldSpec { w: .Fixed { pt: 52.0 }, h: .Fixed { pt: 28.0 }, style: field_st }) { move t => Msg.SetYText(t) }
+                            v.button_styled("reset_h", "↺", btn_st, .ResetHunt)
+                            v.button_styled("fin_h", "✓ Fin", btn_active_st, .FinishHunt)
+                        }
+                        v.row("travel_row", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                            v.button_styled("copy_tr", "📋 ${s.coord.travel_command()}", btn_gold_st, .CopyTravel)
+                            v.row("sub_act", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                                v.button_styled("phoro_btn", "🐾 Phorreur", if s.phorreur { btn_active_st } else { btn_st }, .TogglePhorreur)
+                                if !s.steps.is_empty() {
+                                    v.button_styled("undo_btn", "↶", btn_st, .UndoStep)
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Directions + Search Card ---
+                    v.col("dir_card", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
+                        v.row("dirs", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            v.button_styled("d_n", "↑ Nord", if s.direction == .North { btn_active_st } else { btn_st }, .SetDirection(.North))
+                            v.button_styled("d_s", "↓ Sud", if s.direction == .South { btn_active_st } else { btn_st }, .SetDirection(.South))
+                            v.button_styled("d_w", "← Ouest", if s.direction == .West { btn_active_st } else { btn_st }, .SetDirection(.West))
+                            v.button_styled("d_e", "→ Est", if s.direction == .East { btn_active_st } else { btn_st }, .SetDirection(.East))
+                        }
+                        v.field("search_in", "Indice (ex: epou, pelle, char...)", s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: field_st }) { move q => Msg.SetQuery(q) }
+                    }
+
+                    // --- Phorreur OR Clue Results ---
+                    if s.phorreur {
+                        v.col("phoro_card", ui.Box { w: .Fill, gap: 5.0, style: card_st }) { mut v =>
+                            v.text("ph_t", "🐾 Saut Phorreur vers ${s.direction.label_fr()} ${s.direction.arrow()}", gold_st)
+                            for d in 1..=5 {
+                                let d1 = d.to_i64()
+                                let d2 = d1 + 5
+                                let .Some(hd1) = HuntDistance.check(d1) else { continue }
+                                let .Some(hd2) = HuntDistance.check(d2) else { continue }
+                                let p1 = s.coord.step(s.direction, hd1)
+                                let p2 = s.coord.step(s.direction, hd2)
+                                v.row_ix(d, ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                                    v.button_styled("p1", "+${d1} → ${p1.bracket()}", btn_st, .PhorreurJump(d1))
+                                    v.button_styled("p2", "+${d2} → ${p2.bracket()}", btn_st, .PhorreurJump(d2))
+                                }
+                            }
+                        }
+                    } else {
+                        let matches = s.db.find_in_direction(s.coord, s.direction, s.query)
+                        v.col("res_card", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: card_st }) { mut v =>
+                            v.text("res_hdr", "Indices vers ${s.direction.label_fr()} ${s.direction.arrow()} (${matches.len()})", muted_st)
+                            v.scroll("res_scroll", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+                                if matches.is_empty() {
+                                    v.text("empty_res", "Aucun indice trouvé dans les 10 maps. Essaie Pos [4, -12] Nord ou Sync DBI.", muted_st)
+                                } else {
+                                    let i: u64 = 0
+                                    while i < matches.len() && i < 12 {
+                                        let m = matches[i].clone()
+                                        let row_st = if i == 0 { btn_active_st } else { btn_st }
+                                        let lbl = "${m.clue_name_fr}   ${m.target.bracket()}  (${m.distance}m)"
+                                        v.row_ix(i, ui.Box { w: .Fill }) { mut v =>
+                                            v.button_styled("m", lbl, row_st, .ApplyMatch(m.clue_name_fr, m.target, m.distance))
+                                        }
+                                        i += 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .Chrono => {
+                    let timer_st = v.style(ui.Style {
+                        color: .Some(if s.chrono.running { c_emerald() } else { c_text() }),
+                        font: ui.Font { size_pt: 28.0, face: 4u8 },
+                    })
+                    let kph_big_st = v.style(ui.Style {
+                        color: .Some(c_gold()),
+                        font: ui.Font { size_pt: 20.0, face: 3u8 },
+                    })
+                    let red_btn_st = v.style(ui.Style {
+                        bg: .Some(c_panel()),
+                        hover_bg: .Some(c_hover()),
+                        border_w: 1.0,
+                        border: .Some(c_red()),
+                        color: .Some(c_red()),
+                        radius: 6.0,
+                        pad: ui.Insets.xy(8.0, 5.0),
+                        font: ui.Font { size_pt: 11.5 },
+                    })
+
+                    v.col("timer_card", ui.Box { w: .Fill, gap: 6.0, align: .Center, style: card_st }) { mut v =>
+                        v.text("clock", format_timer(s.now_elapsed_secs), timer_st)
+                        v.row("c_btns", ui.Box { w: .Fill, gap: 6.0, justify: .Center }) { mut v =>
+                            v.button_styled("play", if s.chrono.running { "⏸ Pause" } else { "▶ Start" }, btn_active_st, .ToggleChrono)
+                            v.button_styled("save", "💾 Sauver", btn_gold_st, .SaveChrono)
+                            v.button_styled("rst", "↺ Reset", red_btn_st, .ResetChrono)
+                        }
+                    }
+
+                    v.col("kpi_card", ui.Box { w: .Fill, gap: 4.0, align: .Center, style: card_st }) { mut v =>
+                        v.text("kpi_lbl", "KAMAS NET / HEURE", muted_st)
+                        v.text("kpi_val", format_kph_short(s.now_kph), kph_big_st)
+                        v.text("kpi_net", "Net session : ${format_kamas(s.chrono.net_kamas())}", em_st)
+                        if s.chrono.hunts_completed > 0 {
+                            let hph_w = s.now_hunts_ph_x10 / 10
+                            let hph_d = s.now_hunts_ph_x10 % 10
+                            v.text("kpi_hunts", "🗺 ${s.chrono.hunts_completed} chasses • ${hph_w}.${hph_d}/h", text_st)
+                        }
+                    }
+
+                    v.col("gains_card", ui.Box { w: .Fill, gap: 6.0, style: card_st }) { mut v =>
+                        v.row("act_row", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                            v.text("act_lbl", "Activité : ${activity_name(s.chrono.activity_idx)}", text_st)
+                            v.button_styled("act_next", "Changer ↻", btn_st, .CycleActivity)
+                        }
+                        v.row("g_row", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            v.button_styled("g25", "+25kk", btn_st, .AddGain(25_000))
+                            v.button_styled("g50", "+50kk", btn_st, .AddGain(50_000))
+                            v.button_styled("g100", "+100kk", btn_active_st, .AddGain(100_000))
+                            v.button_styled("g250", "+250kk", btn_gold_st, .AddGain(250_000))
+                        }
+                        v.row("cost_row", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                            v.text("cost_lbl", "Coûts : -${format_kamas(s.chrono.costs_kamas)}", muted_st)
+                            v.button_styled("c10", "-10kk", red_btn_st, .AddCost(10_000))
+                            v.button_styled("c50", "-50kk", red_btn_st, .AddCost(50_000))
+                        }
+                    }
+
+                    v.col("hist_card", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: card_st }) { mut v =>
+                        v.text("hist_t", "Sessions sauvegardées (${s.chrono.history.len()})", gold_st)
+                        let hi: u64 = 0
+                        while hi < s.chrono.history.len() && hi < 5 {
+                            let rec = s.chrono.history[hi].clone()
+                            v.row_ix(hi, ui.Box { w: .Fill, justify: .SpaceBetween }) { mut v =>
+                                v.text("ha", "${rec.activity} (${format_timer(rec.duration_secs)})", text_st)
+                                v.text("hk", format_kph_short(rec.kamas_per_hour()), em_st)
+                            }
+                            hi += 1
+                        }
+                    }
+                }
+                .Sync => {
+                    v.col("sync_card", ui.Box { w: .Fill, gap: 8.0, style: card_st }) { mut v =>
+                        v.text("st_t", "🩸 KamaHunt — Édition Blood v0.0.23", gold_st)
+                        v.text("st_src", "Source : ${s.db.source_label}", text_st)
+                        v.text("st_cnt", "${s.db.clues.len()} indices • ${s.db.total_maps} maps chargées en RAM", muted_st)
+                        v.button_styled("do_sync", "⟳ Synchroniser la base DBI (MIT)", btn_gold_st, .SyncDbi)
+                        v.text("st_info", "• Refinement types : MapAxis (-200..200), HuntDistance (1..10)", muted_st)
+                        v.text("st_eff", "• Effets typés : Clock, Fs, Process (zéro unsafe, zéro GC)", muted_st)
+                        v.text("st_ui", "• Fenêtre native pkg/ui : OverlayHud (WindowLevel.Status)", muted_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn build_shell(s: AppState, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let h: f32 = if s.compact { 86.0 } else { 580.0 }
+    let w: f32 = if s.compact { 340.0 } else { 370.0 }
+    let kind: ui.app.WindowKind = if s.pinned {
+        .OverlayHud {
+            size: ui.app.Size.new(w, h),
+            level: .Status,
+            close: .Close,
+        }
+    } else {
+        .Standard {
+            initial_size: ui.app.Size.new(w, h),
+            close: .Close,
+        }
+    }
+    sh.window_with(
+        ui.app.MAIN,
+        "KamaHunt (Blood)",
+        ui.app.WindowSpec { kind: kind, theme: .Dark },
+    )
+    sh.on_close(.Quit)
+    if s.chrono.running {
+        sh.every("chrono_tick", std.time.Duration { ns: 500_000_000 }, .Tick)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let state = AppState.new()
+        let dir = cache_dir()
+        let cache_file = "${dir}/clues_cache.json"
+        let raw_opt: Option<str> = try std.sys.Fs.read_text(cache_file)
+        if raw_opt is .Some(raw) {
+            let db_opt: Option<ClueDatabase> = try ClueDatabase.from_dbi_json(raw, "Cache local DBI (MIT)")
+            if db_opt is .Some(db) {
+                state.db = db
+                state.toast = "Cache DBI chargé (${state.db.clues.len()} indices / ${state.db.total_maps} maps)"
+            }
+        }
+        state.chrono.history = load_sessions("${dir}/sessions.json")
+
+        let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer runner.close()
+
+        while runner.next(
+            mut state,
+            build_shell,
+            draw_app,
+            { mut s, move msg, mut cmds => apply_msg(mut s, move msg, mut cmds) },
+        ) {}
+        0u8
+    }
+}
+
+test "overlay app state dispatches clue step and Chrono tick deterministically" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let s = AppState.new()
+        let cmds = ui.Cmds.new<Msg>()
+        let matches = s.db.find_in_direction(s.coord, .North, "epou")
+        assert matches.len() == 1
+        assert matches[0].target == Coord.new(4, -15)
+
+        let label = matches[0].clue_name_fr.clone()
+        let target = matches[0].target
+        let dist = matches[0].distance
+        apply_msg(mut s, .ApplyMatch(label, target, dist), mut cmds)
+        assert s.coord == Coord.new(4, -15)
+        assert s.steps.len() == 1
+
+        apply_msg(mut s, .FinishHunt, mut cmds)
+        apply_msg(mut s, .AddGain(100_000), mut cmds)
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 600_000_000_000 })
+        apply_msg(mut s, .Tick, mut cmds)
+        assert s.now_elapsed_secs == 600
+        assert s.now_kph == 600_000
+        assert s.chrono.hunts_completed == 1
+    }
+}

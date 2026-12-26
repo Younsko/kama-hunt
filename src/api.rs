@@ -83,7 +83,7 @@ impl ApiWorker {
             let agent = ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(6))
                 .timeout_read(Duration::from_secs(20))
-                .user_agent("draco-hunt/0.1 (Dofus Draconiros Overlay)")
+                .user_agent("kama-hunt/0.2 (Dofus 3 Overlay)")
                 .build();
 
             while let Ok(cmd) = cmd_rx.recv() {

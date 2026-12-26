@@ -31,12 +31,12 @@ impl Default for AppSettings {
 }
 
 pub fn data_dir() -> PathBuf {
-    if let Some(proj) = ProjectDirs::from("fr", "dracohunt", "draco-hunt") {
+    if let Some(proj) = ProjectDirs::from("fr", "kamahunt", "kama-hunt") {
         let dir = proj.data_local_dir().to_path_buf();
         let _ = fs::create_dir_all(&dir);
         dir
     } else {
-        let dir = PathBuf::from(".draco-hunt");
+        let dir = PathBuf::from(".kama-hunt");
         let _ = fs::create_dir_all(&dir);
         dir
     }

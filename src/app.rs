@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 const EXPANDED_SIZE: [f32; 2] = [356.0, 640.0];
 const COMPACT_SIZE: [f32; 2] = [320.0, 64.0];
 
-// Dark Dofus/Draconiros palette
+// Dark Dofus 3 palette
 const BG_BASE: Color32 = Color32::from_rgb(18, 20, 26);
 const BG_PANEL: Color32 = Color32::from_rgb(26, 29, 38);
 const BG_CARD: Color32 = Color32::from_rgb(33, 37, 49);
@@ -39,7 +39,7 @@ enum ActiveTab {
     Settings,
 }
 
-pub struct DracoHuntApp {
+pub struct KamaHuntApp {
     tab: ActiveTab,
     compact_mode: bool,
     settings: AppSettings,
@@ -73,7 +73,7 @@ pub struct DracoHuntApp {
     did_initial_dock: bool,
 }
 
-impl DracoHuntApp {
+impl KamaHuntApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply_dark_theme(&cc.egui_ctx);
 
@@ -366,7 +366,7 @@ impl DracoHuntApp {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         child.label(
-            RichText::new("⚔ DracoHunt")
+            RichText::new("⚔ KamaHunt")
                 .strong()
                 .size(13.0)
                 .color(ACCENT_GOLD),
@@ -1323,7 +1323,7 @@ impl DracoHuntApp {
             let board = self.chrono.activity_leaderboard();
             if !board.is_empty() {
                 ui.label(
-                    RichText::new("🏆 Ton Top Activités (Draconiros)")
+                    RichText::new("🏆 Ton Top Activités")
                         .size(11.5)
                         .strong()
                         .color(ACCENT_GOLD),
@@ -1537,7 +1537,7 @@ impl DracoHuntApp {
     }
 }
 
-impl eframe::App for DracoHuntApp {
+impl eframe::App for KamaHuntApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_api_events();
         self.handle_shortcuts(ctx);

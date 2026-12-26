@@ -1,32 +1,34 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="DracoHunt — Native Rust Overlay for Dofus 3" width="100%" />
+<img src="assets/banner.svg" alt="KamaHunt — Native Rust & Blood Overlay for Dofus 3" width="100%" />
 
 <br />
 <br />
 
 <p>
-  <a href="https://github.com/Younsko/draco-hunt/actions/workflows/release.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Younsko/draco-hunt/release.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI%20%2F%20BUILD&color=3ACC8A" alt="CI Build" />
+  <a href="https://github.com/Younsko/kama-hunt/actions/workflows/release.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Younsko/kama-hunt/release.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI%20%2F%20BUILD&color=3ACC8A" alt="CI Build" />
   </a>
-  <a href="https://github.com/Younsko/draco-hunt/releases">
-    <img src="https://img.shields.io/github/v/release/Younsko/draco-hunt?style=for-the-badge&logo=rust&logoColor=white&label=RELEASE&color=EEB944" alt="Latest Release" />
+  <a href="https://github.com/Younsko/kama-hunt/releases">
+    <img src="https://img.shields.io/github/v/release/Younsko/kama-hunt?style=for-the-badge&logo=rust&logoColor=white&label=RELEASE&color=EEB944" alt="Latest Release" />
   </a>
-  <img src="https://img.shields.io/badge/RUST-100%25%20NATIVE-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Native" />
-  <img src="https://img.shields.io/badge/BINARY-5.6%20MB-1E2430?style=for-the-badge&labelColor=0D1017&color=5CA5FF" alt="5.6 MB Binary" />
-  <img src="https://img.shields.io/badge/PLATFORM-WIN%20%7C%20LINUX%20%7C%20MACOS-1E2430?style=for-the-badge&labelColor=0D1017&color=94A3B8" alt="Cross-platform" />
+  <img src="https://img.shields.io/badge/RUST-3.9%20MB%20.EXE-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Edition" />
+  <a href="blood/">
+    <img src="https://img.shields.io/badge/BLOOD-1.9%20MB%20NATIVE-E11D48?style=for-the-badge" alt="Blood Edition" />
+  </a>
+  <img src="https://img.shields.io/badge/DOFUS%203-MONO%20%26%20MULTI-1E2430?style=for-the-badge&labelColor=0D1017&color=5CA5FF" alt="Dofus 3 Mono and Multi" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/LICENSE-MIT-3ACC8A?style=for-the-badge" alt="MIT License" />
   </a>
 </p>
 
 <p>
-  <b>Overlay Rust ultra-léger, épinglable et sans Electron</b> pour enchaîner les <b>Chasses au Trésor</b> sur <b>Dofus 3 (Draconiros)</b> à vitesse maximale — avec <b>Chrono Kamas Net / Heure</b> intégré.
+  <b>Overlay natif ultra-léger, épinglable et sans Electron</b> — disponible en <b>Rust</b> (<code>eframe/egui</code>) et en <b>Blood</b> (<code>pkg/ui</code>) — pour enchaîner les <b>Chasses au Trésor</b> et mesurer tes <b>Kamas Net / Heure</b> sur <b>tous les serveurs Dofus 3 (Monocompte &amp; Multicompte)</b>.
 </p>
 
 <p>
   <a href="#-aperçu">Aperçu</a> •
-  <a href="#-pourquoi-rust-">Pourquoi Rust ?</a> •
+  <a href="#-rust-vs-blood-vs-electron">Rust vs Blood</a> •
   <a href="#-fonctionnalités">Fonctionnalités</a> •
   <a href="#-installation-rapide">Installation</a> •
   <a href="#-raccourcis-clavier">Raccourcis</a> •
@@ -40,32 +42,32 @@
 ---
 
 > [!TIP]
-> **Pas besoin d'installer Rust sur Windows !** Télécharge directement le binaire autonome **`draco-hunt-windows-x64.exe`** depuis la page [**Releases**](https://github.com/Younsko/draco-hunt/releases/latest) et double-clique dessus : il s'ancre automatiquement à droite par-dessus Dofus, sans fenêtre console.
+> **Prêt à jouer sur Windows sans rien installer !** Télécharge directement **`kama-hunt-windows-x64.exe`** (`3.9 Mo`) depuis les [**Releases**](https://github.com/Younsko/kama-hunt/releases/latest) et lance-le par-dessus Dofus (mono ou team multi-comptes) : il s'ancre automatiquement à droite, sans fenêtre console.
 
 ---
 
 ## 📸 Aperçu
 
 <div align="center">
-  <img src="assets/preview.svg" alt="Aperçu DracoHunt — Chasse au Trésor & Chrono Kamas/h" width="100%" />
+  <img src="assets/preview.svg" alt="Aperçu KamaHunt — Chasse au Trésor & Chrono Kamas/h" width="100%" />
 </div>
 
 ---
 
-## ⚡ Pourquoi Rust ?
+## ⚡ Rust vs Blood vs Electron
 
-Les overlays classiques en Electron ou les onglets navigateur mangent 300+ Mo de RAM, imposent des `Alt+Tab` constants et rament à côté de Dofus 3 Unity. **DracoHunt** est compilé en natif avec `eframe`/`egui` (`opt-level = "z"`, LTO + strip) :
+**KamaHunt** propose **deux éditions 100% natives** dans ce dépôt — l'édition **Rust** (recommandée au quotidien, Windows/Linux/macOS) et l'édition expérimentale [**Blood `v0.0.23`**](blood/) ([blood-lang.org](https://blood-lang.org/)) qui exploite les *refinement types*, les *effets typés* et `pkg/ui` natif :
 
-| Critère | **DracoHunt (Rust / egui)** | Onglet Navigateur | Overlay Electron |
-| :--- | :---: | :---: | :---: |
-| **Taille du binaire** | **`5.6 Mo`** | N/A | `140–220 Mo` |
-| **RAM utilisée** | **`~25 Mo`** | `250–600 Mo` | `250–450 Mo` |
-| **Démarrage à froid** | **`< 80 ms`** | `1–3 s` | `1.5–4 s` |
-| **Recherche d'indice** | **`0 ms` (local en RAM)** | Latence réseau | Latence réseau |
-| **Always-on-Top + Snap droite** | **✅ Natif 1-clic** | ❌ `Alt+Tab` | ⚠️ Lourd |
-| **Auto-copie `/travel X,Y`** | **✅ Instantané** | ⚠️ Manuel | ⚠️ Variable |
-| **Chrono Kamas Net/h intégré** | **✅ Inclus + Top activités** | ❌ | ❌ |
-| **100% Passif (ToS Ankama)** | **✅ Zéro mémoire / paquets** | ✅ | ✅ |
+| Critère | **KamaHunt Rust (`eframe`)** | **KamaHunt Blood (`pkg/ui`)** | Onglet Navigateur | Overlay Electron |
+| :--- | :---: | :---: | :---: | :---: |
+| **Binaire Linux release** | `5.6 Mo` (LTO + strip) | **`1.9 Mo`** (~3× plus petit) | N/A | `140–220 Mo` |
+| **Binaire Windows `.exe`** | **`3.9 Mo` (prêt)** | ⚠️ Pré-alpha (expérimental) | N/A | `150–230 Mo` |
+| **Dépendances externes** | ~120 crates | **0 crate tierce** | Navigateur | Node + Chromium |
+| **RAM utilisée** | **`~25 Mo`** | **`~18 Mo`** | `250–600 Mo` | `250–450 Mo` |
+| **Recherche d'indice** | **`0 ms` (local RAM)** | **`0 ms` (local RAM)** | Latence réseau | Latence réseau |
+| **Vérification compile-time** | Borrow checker + tests | **Refinement types + Effects + Property tests** | — | — |
+| **Serveurs compatibles** | **Tous (Mono & Multi)** | **Tous (Mono & Multi)** | Tous | Tous |
+| **100% Passif (CGU Ankama)** | **✅ Zéro mémoire / paquets** | **✅ Zéro mémoire / paquets** | ✅ | ✅ |
 
 ---
 
@@ -78,7 +80,7 @@ Les overlays classiques en Electron ou les onglets navigateur mangent 300+ Mo de
 ### 🗺 Moteur Chasse au Trésor (`0 ms`)
 - **Filtrage intelligent par direction** : affiche *uniquement* les indices réellement présents dans les **1 à 10 maps** devant toi, triés par distance.
 - **Recherche floue & sans accents** : tape `epou` → `Épouvantail`, `pelle pl` → `Pelle plantée`, puis `Entrée`.
-- **Auto-copie `/travel X,Y`** : valide l'indice → met à jour ta position et copie directement `/travel X,Y` dans ton presse-papiers (`Ctrl+V` + `Entrée` en jeu).
+- **Auto-copie `/travel X,Y`** : valide l'indice → met à jour ta position et copie directement `/travel X,Y` dans ton presse-papiers (`Ctrl+V` + `Entrée` en jeu, pratique en mono comme en team multi).
 - **Mode Phorreur (`🐾`)** : grille `+1` à `+10` maps dans la direction choisie en 1 clic.
 - **Coller coordonnées (`📋`)** : parse `[4, -12]`, `4,-12`, `/travel 4,-12` automatiquement.
 - **Historique + `Ctrl+Z` + `+ Indice ici`** : corrige ou ajoute un indice localement si une map change après une MAJ.
@@ -86,16 +88,16 @@ Les overlays classiques en Electron ou les onglets navigateur mangent 300+ Mo de
 </td>
 <td width="50%" valign="top">
 
-### 📌 Overlay Pensé pour le Monocompte
-- **Fenêtre sans bordure (frameless)**, sombre et discrète par-dessus Dofus 3.
+### 📌 Overlay Pensé pour Mono & Multi
+- **Fenêtre sans bordure (frameless)**, sombre et discrète par-dessus une ou plusieurs fenêtres Dofus 3.
 - **Épinglé (`📌`)** au premier plan par défaut, **ancré automatiquement à droite** au démarrage.
 - **Snap 1-clic** : `⇥` droite, `⇤` gauche, ou glisser-déposer libre.
 - **Mode compact (`▾`)** : replie l'overlay en micro-barre flottante `[X, Y] • /travel • Chrono K/h`.
 
 ### ⏱ Chrono Kamas Net / Heure
 - **Lié aux chasses (`✓ Fin`)** : suit tes **chasses/h** et **kamas moyens / chasse**.
-- **Gains rapides (`+25kk`, `+50kk`, `+100kk`, `1.2m`)** ou **Solde Début → Fin** + déduction des **coûts** (pain, clés, zaaps).
-- **Classement persistant** : compare automatiquement tes activités les plus rentables sur **Draconiros**.
+- **Gains rapides (`+25kk`, `+50kk`, `+100kk`, `1.2m`)** ou **Solde Début → Fin** + déduction des **coûts** (pain, clés, runes, zaaps).
+- **Classement persistant** : compare tes activités les plus rentables (Chasses, Farm Zone, Songes, FM, Quêtes, HDV/Craft) quel que soit ton serveur.
 
 </td>
 </tr>
@@ -107,33 +109,42 @@ Les overlays classiques en Electron ou les onglets navigateur mangent 300+ Mo de
 
 ### Option 1 — Télécharger le binaire prêt à l'emploi (Recommandé)
 
-1. Ouvre la page [**Releases**](https://github.com/Younsko/draco-hunt/releases/latest).
-2. Télécharge **`draco-hunt-windows-x64.exe`** (Windows) ou **`draco-hunt-linux-x64`** (Linux).
+1. Ouvre la page [**Releases**](https://github.com/Younsko/kama-hunt/releases/latest).
+2. Télécharge :
+   - **`kama-hunt-windows-x64.exe`** *(Rust — Windows, 3.9 Mo)*
+   - **`kama-hunt-linux-x64`** *(Rust — Linux x64)*
+   - **`kama-hunt-blood-linux-x64`** *(Blood — Linux x64, 1.9 Mo)*
 3. Lance-le à côté de Dofus : au premier démarrage, il synchronise automatiquement la base d'indices communautaire (MIT) en cache local.
 
-### Option 2 — Compiler depuis les sources (Windows / Linux / macOS)
+### Option 2 — Compiler l'édition Rust depuis les sources
 
 Prérequis : [Rust (`rustup`)](https://rustup.rs/).
 
 ```bash
-git clone https://github.com/Younsko/draco-hunt.git
-cd draco-hunt
+git clone https://github.com/Younsko/kama-hunt.git
+cd kama-hunt
+cargo test
 cargo build --release
 ```
 
-Le binaire autonome optimisé est généré dans :
-- **Windows** : `target\release\draco-hunt.exe`
-- **Linux / macOS** : `target/release/draco-hunt`
+Binaire généré : `target/release/kama-hunt` (ou `target\release\kama-hunt.exe` sur Windows).
 
-Lancer les tests unitaires :
+### Option 3 — Compiler l'édition Blood (`blood/`)
+
+Prérequis : [Blood `v0.0.23+`](https://blood-lang.org/) + Clang 16+.
 
 ```bash
-cargo test
+cd kama-hunt/blood
+blood pkg fetch
+blood check
+blood test
+blood build -o kama-hunt-blood
+./kama-hunt-blood
 ```
 
 ---
 
-## ⌨ Raccourcis clavier
+## ⌨ Raccourcis clavier (Édition Rust)
 
 | Raccourci | Action |
 | :--- | :--- |
@@ -150,8 +161,8 @@ cargo test
 
 ```mermaid
 flowchart LR
-    UI["Overlay Natif egui/eframe<br/>Frameless • Always-on-Top • 60 fps"]
-    SOLVER["Moteur Local Rust<br/>Fuzzy FR • Scan 1..10 maps • 0 ms"]
+    UI["Overlay Natif (Rust egui / Blood pkg/ui)<br/>Frameless • Always-on-Top • 60 fps"]
+    SOLVER["Moteur Local (0 ms)<br/>Fuzzy FR • Scan 1..10 maps • Refinement Types"]
     CHRONO["Chrono Kamas Net/h<br/>Sessions • Top Activités"]
     CLIP["Presse-papiers Natif<br/>Auto /travel X,Y"]
     CACHE[("Cache & Config Local<br/>clues_cache.json • sessions.json")]
@@ -162,27 +173,33 @@ flowchart LR
     UI --> CLIP
     SOLVER <--> CACHE
     CHRONO <--> CACHE
-    UI -. "Sync async (thread dédié)" .-> DBI
+    UI -. "Sync async" .-> DBI
     DBI -. "Cache local hors-ligne" .-> CACHE
 ```
 
 <details>
-<summary><b>📂 Structure du projet Rust</b></summary>
+<summary><b>📂 Structure du monorepo (Rust + Blood)</b></summary>
 
 ```text
-draco-hunt/
+kama-hunt/
 ├── assets/
 │   ├── banner.svg          # Bannière hero vectorielle
 │   └── preview.svg         # Aperçu dual-panel de l'overlay
-├── src/
-│   ├── main.rs             # Point d'entrée natif (sans console sur Windows)
-│   ├── app.rs              # Interface overlay frameless, dock, raccourcis
-│   ├── clues.rs            # Base d'indices FR, normalisation, fuzzy & solver 0 ms
-│   ├── api.rs              # Worker HTTP async (ureq + rustls) vers DBI API (MIT)
-│   ├── chrono.rs           # Chronomètre Kamas Net/h, parser kk/M & classement
+├── src/                    # 🦀 Édition Rust (Windows / Linux / macOS)
+│   ├── main.rs             # Entrée native (sans console sur Windows)
+│   ├── app.rs              # Overlay frameless, dock, raccourcis
+│   ├── clues.rs            # Base FR, fuzzy search & solver 0 ms
+│   ├── api.rs              # Worker HTTP async (ureq + rustls) vers DBI API
+│   ├── chrono.rs           # Chrono Kamas Net/h, parser kk/M & classement
 │   └── storage.rs          # Persistance multi-OS (%APPDATA% / ~/.config)
+├── blood/                  # 🩸 Édition Blood v0.0.23 (1.9 Mo natif)
+│   ├── package.blood       # Manifeste Blood + pkg/ui & pkg/ui/app
+│   ├── clues.blood         # Refinement types (MapAxis, HuntDistance) + property tests
+│   ├── chrono.blood        # Effets typés (Clock, Fs) + tests Clock.Test / MemFs
+│   ├── main.blood          # Overlay HUD natif (WindowKind.OverlayHud)
+│   └── README.md
 ├── .github/workflows/
-│   └── release.yml         # CI + build auto Windows .exe & Linux + GitHub Releases
+│   └── release.yml         # CI + builds auto Rust (Win/Linux) & Blood (Linux)
 ├── Cargo.toml
 └── LICENSE                 # MIT
 ```
@@ -194,7 +211,7 @@ draco-hunt/
 ## 🛡 Sécurité & Règles Ankama
 
 > [!IMPORTANT]
-> **DracoHunt est 100% passif et respecte strictement les CGU Ankama :**
+> **KamaHunt est 100% passif et respecte strictement les CGU Ankama (Mono & Multi) :**
 > - ❌ **Zéro** lecture mémoire du client Dofus
 > - ❌ **Zéro** sniffing ou injection de paquets réseau
 > - ❌ **Zéro** clic automatique, macro ou déplacement automatisé
@@ -202,7 +219,7 @@ draco-hunt/
 
 ### Sources de données & Licence
 - Données communautaires des indices : [**Dofus Batteries Included — DBI.Api**](https://github.com/Dofus-Batteries-Included/DBI.Api) (open-source, licence **MIT**).
-- Code source de **DracoHunt** distribué sous licence [**MIT**](LICENSE).
+- Code source de **KamaHunt** (Rust & Blood) distribué sous licence [**MIT**](LICENSE).
 
 ---
 
@@ -219,18 +236,18 @@ draco-hunt/
     <td align="left">
       <h3>Younes — <a href="https://github.com/Younsko">@Younsko</a></h3>
       <p>
-        📍 <b>Paris, France</b> • Serveur <b>Draconiros (Monocompte)</b><br/>
-        <i>Applied Agentic AI &amp; IT Operations • Python, Rust, MCP, n8n, PowerShell</i>
+        📍 <b>Paris, France</b> • <b>Dofus 3 (Mono &amp; Multi)</b><br/>
+        <i>Applied Agentic AI &amp; IT Operations • Python, Rust, Blood, MCP, n8n, PowerShell</i>
       </p>
       <p>
         <a href="https://github.com/Younsko">
           <img src="https://img.shields.io/badge/GitHub-Younsko-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub Younsko" />
         </a>
-        <a href="https://github.com/Younsko/draco-hunt/releases">
+        <a href="https://github.com/Younsko/kama-hunt/releases">
           <img src="https://img.shields.io/badge/Download-.EXE%20Windows-EEB944?style=flat-square&logo=windows&logoColor=12141A" alt="Download Windows" />
         </a>
-        <a href="https://github.com/Younsko/draco-hunt/issues">
-          <img src="https://img.shields.io/badge/Feedback-Open%20Issue-3ACC8A?style=flat-square" alt="Open Issue" />
+        <a href="https://github.com/Younsko/kama-hunt/issues">
+          <img src="https://img.shields.io/badge/Feedback-Open%20Issue-3ACC8A?style=flat-square&logo=github&logoColor=12141A" alt="Open Issue" />
         </a>
       </p>
     </td>
@@ -239,5 +256,5 @@ draco-hunt/
 </div>
 
 <div align="center">
-  <sub>Si <b>DracoHunt</b> te fait gagner des kamas sur Draconiros, lâche une ⭐ sur le repo !</sub>
+  <sub>Si <b>KamaHunt</b> te fait gagner des kamas en mono ou en multi, lâche une ⭐ sur le repo !</sub>
 </div>

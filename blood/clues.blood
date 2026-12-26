@@ -1,0 +1,535 @@
+namespace kama_hunt
+
+/// Valid Dofus world map axis coordinate, enforced by Blood refinement types.
+pub type MapAxis = i64 where self >= -200 && self <= 200
+
+/// Valid treasure hunt clue distance (1 to 10 maps in a cardinal direction).
+pub type HuntDistance = i64 where self >= 1 && self <= 10
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Direction {
+    North
+    South
+    East
+    West
+}
+
+pub fn Direction.dx(d: Direction) -> i64 {
+    match d {
+        .North => 0
+        .South => 0
+        .East => 1
+        .West => -1
+    }
+}
+
+pub fn Direction.dy(d: Direction) -> i64 {
+    match d {
+        .North => -1
+        .South => 1
+        .East => 0
+        .West => 0
+    }
+}
+
+pub fn Direction.opposite(d: Direction) -> Direction {
+    match d {
+        .North => .South
+        .South => .North
+        .East => .West
+        .West => .East
+    }
+}
+
+pub fn Direction.label_fr(d: Direction) -> str {
+    match d {
+        .North => "Nord"
+        .South => "Sud"
+        .East => "Est"
+        .West => "Ouest"
+    }
+}
+
+pub fn Direction.arrow(d: Direction) -> str {
+    match d {
+        .North => "↑"
+        .South => "↓"
+        .East => "→"
+        .West => "←"
+    }
+}
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub struct Coord {
+    pub x: i64
+    pub y: i64
+}
+
+pub fn Coord.new(x: i64, y: i64) -> Coord {
+    Coord { x: x, y: y }
+}
+
+pub fn Coord.step(c: Coord, dir: Direction, dist: HuntDistance) -> Coord {
+    Coord {
+        x: c.x + dir.dx() * dist,
+        y: c.y + dir.dy() * dist,
+    }
+}
+
+pub fn Coord.travel_command(c: Coord) -> str {
+    "/travel ${c.x},${c.y}"
+}
+
+pub fn Coord.bracket(c: Coord) -> str {
+    "[${c.x}, ${c.y}]"
+}
+
+/// Parses coordinates from clipboard/text: `[4, -12]`, `/travel -20,5`, `4 -12`.
+pub fn parse_coords(input: str) -> Option<Coord> {
+    let nums: Vec<i64> = []
+    let cur = std.bytes.Bytes.new()
+    let n = input.len()
+    let i: u64 = 0
+    while i < n {
+        let b = input.byte(i)
+        let is_digit = b >= '0' && b <= '9'
+        let is_minus = b == '-' && cur.is_empty() && i + 1 < n && input.byte(i + 1) >= '0' && input.byte(i + 1) <= '9'
+        if is_digit || is_minus {
+            cur.push_byte(b)
+        } else if !cur.is_empty() {
+            let txt = cur.to_str() catch { _ => "" }
+            let parsed = std.num.parse_i64(txt) catch { _ => 999999 }
+            if parsed != 999999 {
+                nums.push(parsed)
+            }
+            cur.clear()
+        }
+        i += 1
+    }
+    if !cur.is_empty() {
+        let txt = cur.to_str() catch { _ => "" }
+        let parsed = std.num.parse_i64(txt) catch { _ => 999999 }
+        if parsed != 999999 {
+            nums.push(parsed)
+        }
+    }
+    if nums.len() >= 2 {
+        let .Some(rx) = MapAxis.check(nums[0]) else { return .None }
+        let .Some(ry) = MapAxis.check(nums[1]) else { return .None }
+        return .Some(Coord.new(rx, ry))
+    }
+    .None
+}
+
+/// Accent-insensitive, lowercase French normalization for instant clue matching.
+pub fn normalize_fr(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let last_space = true
+    for ch in text.chars() {
+        if ch >= 65 && ch <= 90 {
+            out.push_byte((ch + 32).to_u8())
+            last_space = false
+        } else if (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) {
+            out.push_byte(ch.to_u8())
+            last_space = false
+        } else if ch == 224 || ch == 225 || ch == 226 || ch == 227 || ch == 228 || ch == 229 || ch == 192 || ch == 194 || ch == 196 {
+            out.push_byte('a')
+            last_space = false
+        } else if ch == 231 || ch == 199 {
+            out.push_byte('c')
+            last_space = false
+        } else if ch == 232 || ch == 233 || ch == 234 || ch == 235 || ch == 200 || ch == 201 || ch == 202 || ch == 203 {
+            out.push_byte('e')
+            last_space = false
+        } else if ch == 236 || ch == 237 || ch == 238 || ch == 239 || ch == 206 || ch == 207 {
+            out.push_byte('i')
+            last_space = false
+        } else if ch == 242 || ch == 243 || ch == 244 || ch == 245 || ch == 246 || ch == 212 || ch == 214 {
+            out.push_byte('o')
+            last_space = false
+        } else if ch == 249 || ch == 250 || ch == 251 || ch == 252 || ch == 217 || ch == 219 || ch == 220 {
+            out.push_byte('u')
+            last_space = false
+        } else if ch == 339 || ch == 338 {
+            out.push_str("oe")
+            last_space = false
+        } else if ch == 230 || ch == 198 {
+            out.push_str("ae")
+            last_space = false
+        } else if ch == 32 || ch == 39 || ch == 8217 || ch == 45 || ch == 95 {
+            if !last_space {
+                out.push_byte(' ')
+                last_space = true
+            }
+        }
+    }
+    let raw = out.to_str() catch { _ => "" }
+    raw.trim()
+}
+
+/// Fuzzy score (higher = better) for normalized ASCII strings.
+pub fn fuzzy_score(query_norm: str, candidate_norm: str) -> Option<i64> {
+    if query_norm.is_empty() {
+        return .Some(100)
+    }
+    if candidate_norm == query_norm {
+        return .Some(1000)
+    }
+    if candidate_norm.starts_with(query_norm) {
+        let extra = (candidate_norm.len() - query_norm.len()).to_i64()
+        return .Some(850 - extra)
+    }
+    let found = try candidate_norm.find(query_norm)
+    if found is .Ok(idx) {
+        let bonus: i64 = if idx == 0 || candidate_norm.byte(idx - 1) == ' ' { 100 } else { 0 }
+        return .Some(650 + bonus - idx.to_i64())
+    }
+
+    let qi: u64 = 0
+    let ci: u64 = 0
+    let gaps: i64 = 0
+    let qlen = query_norm.len()
+    let clen = candidate_norm.len()
+    while qi < qlen && ci < clen {
+        if query_norm.byte(qi) == candidate_norm.byte(ci) {
+            qi += 1
+        } else {
+            gaps += 1
+        }
+        ci += 1
+    }
+    if qi == qlen {
+        let s = 300 - gaps * 3
+        return .Some(if s > 10 { s } else { 10 })
+    }
+    .None
+}
+
+pub struct ClueEntry {
+    pub id: i64
+    pub name_fr: str
+    pub norm_fr: str
+}
+
+pub struct SolverMatch {
+    pub clue_id: i64
+    pub clue_name_fr: str
+    pub target: Coord
+    pub distance: i64
+    pub score: i64
+}
+
+pub struct HuntStep {
+    pub from: Coord
+    pub direction: Direction
+    pub clue_label: str
+    pub to: Coord
+    pub distance: i64
+}
+
+@derive(std.Json)
+pub struct DbiExportClue {
+    @std.Json(rename: "clue-id")
+    pub clue_id: i64
+    @std.Json(rename: "name-fr")
+    pub name_fr: str = ""
+    @std.Json(rename: "name-en")
+    pub name_en: str = ""
+}
+
+@derive(std.Json)
+pub struct DbiExportMap {
+    pub position: Coord
+    pub clues: Vec<i64>
+}
+
+@derive(std.Json)
+pub struct DbiExportFile {
+    pub version: str = ""
+    @std.Json(rename: "last-modification-date")
+    pub last_modification_date: str = ""
+    pub clues: Vec<DbiExportClue>
+    pub maps: Map<str, DbiExportMap>
+}
+
+pub struct ClueDatabase {
+    pub clues: Vec<ClueEntry>
+    pub clue_index: Map<i64, u64>
+    pub clues_by_pos: Map<Coord, Vec<i64>>
+    pub source_label: str
+    pub total_maps: u64
+}
+
+pub fn ClueDatabase.bootstrap() -> ClueDatabase {
+    let clues: Vec<ClueEntry> = []
+    let clue_index: Map<i64, u64> = Map.new()
+    let clues_by_pos: Map<Coord, Vec<i64>> = Map.new()
+
+    let builtin = [
+        "Affiche de Taverne",
+        "Aiguille dorée",
+        "Ancre dorée",
+        "Arbre à trous",
+        "Arbre calciné",
+        "Arbre mort",
+        "Banc",
+        "Barque",
+        "Barque renversée",
+        "Bottes suspendues",
+        "Bouclier",
+        "Brouette",
+        "Cairn",
+        "Caisse",
+        "Canne à pêche",
+        "Charrette",
+        "Charrette cassée",
+        "Chaudron",
+        "Cible",
+        "Clé dorée",
+        "Cloche",
+        "Coffre",
+        "Crâne",
+        "Drapeau",
+        "Échelle",
+        "Écriteau",
+        "Éolienne",
+        "Épée plantée",
+        "Épouvantail",
+        "Fleurs souriantes",
+        "Fontaine",
+        "Lanterne",
+        "Menhir",
+        "Moulin",
+        "Œuf",
+        "Panneau directionnel",
+        "Pelle plantée",
+        "Phorreur",
+        "Puits",
+        "Râteau",
+        "Roue",
+        "Seau",
+        "Squelette",
+        "Statue",
+        "Stèle",
+        "Tonneau",
+        "Tonneau couché",
+        "Torche",
+        "Totem",
+    ]
+
+    let i: u64 = 0
+    while i < builtin.len() {
+        let id = (i + 1).to_i64()
+        let name = builtin[i].clone()
+        clue_index.insert(id, i)
+        clues.push(ClueEntry {
+            id: id,
+            name_fr: name.clone(),
+            norm_fr: normalize_fr(name),
+        })
+        i += 1
+    }
+
+    clues_by_pos.insert(Coord.new(4, -15), [29, 46])
+    clues_by_pos.insert(Coord.new(4, -18), [28, 39])
+    clues_by_pos.insert(Coord.new(4, -21), [27, 16])
+    clues_by_pos.insert(Coord.new(5, -18), [36, 44])
+    clues_by_pos.insert(Coord.new(7, -18), [37, 12])
+    clues_by_pos.insert(Coord.new(2, -18), [13, 30])
+    clues_by_pos.insert(Coord.new(4, -10), [14, 31])
+
+    ClueDatabase {
+        clues: clues,
+        clue_index: clue_index,
+        clues_by_pos: clues_by_pos,
+        source_label: "Base locale + démo Astrub (Sync DBI prête)",
+        total_maps: 7,
+    }
+}
+
+pub fn ClueDatabase.from_dbi_json(raw: str, label: str) -> ClueDatabase fails { std.json.Bad } {
+    let export = std.json.decode<DbiExportFile>(raw)?
+    let clues: Vec<ClueEntry> = []
+    let clue_index: Map<i64, u64> = Map.new()
+
+    let i: u64 = 0
+    while i < export.clues.len() {
+        let c = export.clues[i].clone()
+        let name = if !c.name_fr.trim().is_empty() {
+            c.name_fr
+        } else if !c.name_en.trim().is_empty() {
+            c.name_en
+        } else {
+            "Indice #${c.clue_id}"
+        }
+        let idx = clues.len()
+        clue_index.insert(c.clue_id, idx)
+        clues.push(ClueEntry {
+            id: c.clue_id,
+            name_fr: name.clone(),
+            norm_fr: normalize_fr(name),
+        })
+        i += 1
+    }
+
+    let clues_by_pos: Map<Coord, Vec<i64>> = Map.new()
+    let total_maps = export.maps.len()
+    export.maps.for_each { _k, m =>
+        let existing = clues_by_pos.lookup(m.position) ?? []
+        let j: u64 = 0
+        while j < m.clues.len() {
+            let cid = m.clues[j]
+            if !existing.contains(cid) {
+                existing.push(cid)
+            }
+            j += 1
+        }
+        clues_by_pos.insert(m.position, existing)
+    }
+
+    ClueDatabase {
+        clues: clues,
+        clue_index: clue_index,
+        clues_by_pos: clues_by_pos,
+        source_label: label.clone(),
+        total_maps: total_maps,
+    }
+}
+
+/// Scans 1..=10 maps in `dir` from `start`, keeping the FIRST occurrence of each clue.
+pub fn ClueDatabase.find_in_direction(db: ClueDatabase, start: Coord, dir: Direction, query: str) -> Vec<SolverMatch> {
+    let qnorm = normalize_fr(query)
+    let seen: Set<i64> = Set.new()
+    let matches: Vec<SolverMatch> = []
+
+    for dist in 1..=10 {
+        let dist_i64 = dist.to_i64()
+        let .Some(d) = HuntDistance.check(dist_i64) else { continue }
+        let pos = start.step(dir, d)
+        if db.clues_by_pos.get_view(pos) is .Some(cids) {
+            let j: u64 = 0
+            while j < cids.len() {
+                let cid = cids[j]
+                if !seen.contains(cid) {
+                    seen.insert(cid)
+                    if db.clue_index.lookup(cid) is .Some(idx) {
+                        let clue = db.clues[idx].clone()
+                        if fuzzy_score(qnorm, clue.norm_fr) is .Some(sc) {
+                            matches.push(SolverMatch {
+                                clue_id: cid,
+                                clue_name_fr: clue.name_fr,
+                                target: pos,
+                                distance: dist_i64,
+                                score: sc,
+                            })
+                        }
+                    }
+                }
+                j += 1
+            }
+        }
+    }
+
+    if qnorm.is_empty() {
+        matches.sort_by { a, b =>
+            if a.distance < b.distance {
+                .Less
+            } else if a.distance > b.distance {
+                .Greater
+            } else {
+                .Equal
+            }
+        }
+    } else {
+        matches.sort_by { a, b =>
+            if a.score > b.score {
+                .Less
+            } else if a.score < b.score {
+                .Greater
+            } else if a.distance < b.distance {
+                .Less
+            } else if a.distance > b.distance {
+                .Greater
+            } else {
+                .Equal
+            }
+        }
+    }
+
+    matches
+}
+
+pub fn ClueDatabase.add_local_clue(mut db: ClueDatabase, pos: Coord, clue_id: i64) {
+    let list = db.clues_by_pos.lookup(pos) ?? []
+    if !list.contains(clue_id) {
+        list.push(clue_id)
+    }
+    db.clues_by_pos.insert(pos, list)
+}
+
+test "parse_coords handles Dofus formats and rejects out-of-bounds" {
+    assert parse_coords("[4, -12]") == .Some(Coord.new(4, -12))
+    assert parse_coords("/travel -20,5") == .Some(Coord.new(-20, 5))
+    assert parse_coords("Pos: 0 -18") == .Some(Coord.new(0, -18))
+    assert parse_coords("[999, 0]") == .None
+    assert parse_coords("pas de coords") == .None
+}
+
+test "French accent normalization and fuzzy matching" {
+    assert normalize_fr("Épouvantail d'Été") == "epouvantail d ete"
+    assert normalize_fr("Œuf doré") == "oeuf dore"
+    assert fuzzy_score(normalize_fr("epou"), normalize_fr("Épouvantail")).is_some()
+    assert fuzzy_score(normalize_fr("xyz"), normalize_fr("Épouvantail")).is_none()
+}
+
+test "DBI JSON export decode and first-occurrence solver" {
+    let sample = """
+    {
+      "version": "1.0",
+      "last-modification-date": "2026-12-25T10:00:00Z",
+      "clues": [
+        { "clue-id": 10, "name-fr": "Épouvantail" },
+        { "clue-id": 20, "name-fr": "Pelle plantée" }
+      ],
+      "maps": {
+        "1": { "position": { "x": 5, "y": -10 }, "clues": [10] },
+        "2": { "position": { "x": 8, "y": -10 }, "clues": [10, 20] },
+        "3": { "position": { "x": 15, "y": -10 }, "clues": [20] }
+      }
+    }
+    """
+    let db = ClueDatabase.from_dbi_json(sample, "test")?
+    let res = db.find_in_direction(Coord.new(3, -10), .East, "")
+    assert res.len() == 2
+    assert res[0].clue_id == 10
+    assert res[0].distance == 2
+    assert res[0].target == Coord.new(5, -10)
+    assert res[1].clue_id == 20
+    assert res[1].distance == 5
+    assert res[1].target == Coord.new(8, -10)
+
+    let filtered = db.find_in_direction(Coord.new(3, -10), .East, "pelle")
+    assert filtered.len() == 1
+    assert filtered[0].target == Coord.new(8, -10)
+}
+
+test "property: stepping in any direction and opposite returns to origin" (seed: u64, mut random: std.Tape) {
+    let x = random.pick(100).to_i64() - 50
+    let y = random.pick(100).to_i64() - 50
+    let d_raw = random.pick(10).to_i64() + 1
+    let .Some(d) = HuntDistance.check(d_raw) else { return }
+    let dir_idx = random.pick(4)
+    let dir: Direction = if dir_idx == 0 {
+        .North
+    } else if dir_idx == 1 {
+        .South
+    } else if dir_idx == 2 {
+        .East
+    } else {
+        .West
+    }
+    let start = Coord.new(x, y)
+    let moved = start.step(dir, d)
+    let back = moved.step(dir.opposite(), d)
+    assert back == start
+}

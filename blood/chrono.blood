@@ -1,0 +1,282 @@
+namespace kama_hunt
+
+@derive(std.Json)
+pub struct SessionRecord {
+    pub activity: str
+    pub duration_secs: u64
+    pub net_kamas: i64
+    pub gross_kamas: i64
+    pub costs_kamas: i64
+    pub hunts_completed: u64
+}
+
+pub fn SessionRecord.kamas_per_hour(rec: SessionRecord) -> i64 {
+    if rec.duration_secs == 0 {
+        return 0
+    }
+    (rec.net_kamas * 3600) / rec.duration_secs.to_i64()
+}
+
+@derive(std.Json)
+pub struct SessionStore {
+    pub sessions: Vec<SessionRecord>
+}
+
+pub struct ChronoTracker {
+    pub running: bool
+    pub accumulated_ns: u64
+    pub started_ns: u64
+    pub activity_idx: u64
+    pub gross_kamas: i64
+    pub costs_kamas: i64
+    pub hunts_completed: u64
+    pub history: Vec<SessionRecord>
+}
+
+pub fn activity_name(idx: u64) -> str {
+    if idx == 0 {
+        "Chasse au trésor"
+    } else if idx == 1 {
+        "Farm Zone"
+    } else if idx == 2 {
+        "Songes"
+    } else if idx == 3 {
+        "Forgemagie"
+    } else if idx == 4 {
+        "Quêtes / Almanax"
+    } else {
+        "HDV / Craft"
+    }
+}
+
+pub fn ChronoTracker.new() -> ChronoTracker {
+    ChronoTracker {
+        running: false,
+        accumulated_ns: 0,
+        started_ns: 0,
+        activity_idx: 0,
+        gross_kamas: 0,
+        costs_kamas: 0,
+        hunts_completed: 0,
+        history: [],
+    }
+}
+
+pub fn ChronoTracker.elapsed_ns(t: ChronoTracker) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if t.running && now >= t.started_ns {
+        t.accumulated_ns + (now - t.started_ns)
+    } else {
+        t.accumulated_ns
+    }
+}
+
+pub fn ChronoTracker.elapsed_secs(t: ChronoTracker) -> u64 needs { std.sys.Clock } {
+    t.elapsed_ns() / 1_000_000_000
+}
+
+pub fn ChronoTracker.toggle(mut t: ChronoTracker) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if t.running {
+        if now >= t.started_ns {
+            t.accumulated_ns += now - t.started_ns
+        }
+        t.running = false
+    } else {
+        t.started_ns = now
+        t.running = true
+    }
+}
+
+pub fn ChronoTracker.ensure_started(mut t: ChronoTracker) needs { std.sys.Clock } {
+    if !t.running {
+        t.toggle()
+    }
+}
+
+pub fn ChronoTracker.net_kamas(t: ChronoTracker) -> i64 {
+    t.gross_kamas - t.costs_kamas
+}
+
+pub fn ChronoTracker.kamas_per_hour(t: ChronoTracker) -> i64 needs { std.sys.Clock } {
+    let secs = t.elapsed_secs()
+    if secs == 0 {
+        return 0
+    }
+    (t.net_kamas() * 3600) / secs.to_i64()
+}
+
+pub fn ChronoTracker.hunts_per_hour_x10(t: ChronoTracker) -> u64 needs { std.sys.Clock } {
+    let secs = t.elapsed_secs()
+    if secs == 0 || t.hunts_completed == 0 {
+        return 0
+    }
+    (t.hunts_completed * 36000) / secs
+}
+
+pub fn ChronoTracker.reset(mut t: ChronoTracker) {
+    t.running = false
+    t.accumulated_ns = 0
+    t.started_ns = 0
+    t.gross_kamas = 0
+    t.costs_kamas = 0
+    t.hunts_completed = 0
+}
+
+pub fn ChronoTracker.commit_session(mut t: ChronoTracker) -> Option<SessionRecord> needs { std.sys.Clock } {
+    let secs = t.elapsed_secs()
+    if secs == 0 && t.net_kamas() == 0 && t.hunts_completed == 0 {
+        return .None
+    }
+    let rec = SessionRecord {
+        activity: activity_name(t.activity_idx),
+        duration_secs: if secs == 0 { 1 } else { secs },
+        net_kamas: t.net_kamas(),
+        gross_kamas: t.gross_kamas,
+        costs_kamas: t.costs_kamas,
+        hunts_completed: t.hunts_completed,
+    }
+    t.history.push(rec.clone())
+    t.reset()
+    .Some(rec)
+}
+
+pub fn save_sessions(path: str, sessions: Vec<SessionRecord>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let store = SessionStore { sessions: sessions.clone() }
+    let payload = std.json.encode(store)
+    std.sys.write_text(path, payload)?
+}
+
+pub fn load_sessions(path: str) -> Vec<SessionRecord> needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text(path) catch { _ => return [] }
+    let store = std.json.decode<SessionStore>(raw) catch { _ => return [] }
+    store.sessions
+}
+
+/// Parses Dofus-style kamas inputs: `"150000"`, `"150kk"`, `"150k"`, `"1.5m"`, `"2M"`.
+pub fn parse_kamas(input: str) -> Option<i64> {
+    let clean = input.trim().replace(" ", "").replace("_", "")
+    if clean.is_empty() {
+        return .None
+    }
+    let lower_bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < clean.len() {
+        let b = clean.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            lower_bytes.push_byte(b + 32)
+        } else {
+            lower_bytes.push_byte(b)
+        }
+        i += 1
+    }
+    let lower = lower_bytes.to_str() catch { _ => return .None }
+    let mult: f64 = 1.0
+    let body = lower.clone()
+    if lower.ends_with("mk") && lower.len() > 2 {
+        mult = 1_000_000.0
+        body = lower[0..lower.len() - 2].clone()
+    } else if lower.ends_with("m") && lower.len() > 1 {
+        mult = 1_000_000.0
+        body = lower[0..lower.len() - 1].clone()
+    } else if lower.ends_with("kk") && lower.len() > 2 {
+        mult = 1_000.0
+        body = lower[0..lower.len() - 2].clone()
+    } else if lower.ends_with("k") && lower.len() > 1 {
+        mult = 1_000.0
+        body = lower[0..lower.len() - 1].clone()
+    }
+    let dotted = body.replace(",", ".")
+    let val = std.num.parse_f64(dotted) catch { _ => return .None }
+    .Some((val * mult).to_i64())
+}
+
+pub fn format_kamas(amount: i64) -> str {
+    let neg = amount < 0
+    let abs = if neg { -amount } else { amount }
+    let digits = "${abs}"
+    let out = std.bytes.Bytes.new()
+    if neg {
+        out.push_byte('-')
+    }
+    let n = digits.len()
+    let i: u64 = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out.push_byte(' ')
+        }
+        out.push_byte(digits.byte(i))
+        i += 1
+    }
+    out.push_str(" k")
+    out.to_str() catch { _ => "${amount} k" }
+}
+
+pub fn format_kph_short(kph: i64) -> str {
+    let neg = if kph < 0 { "-" } else { "" }
+    let abs = if kph < 0 { -kph } else { kph }
+    if abs >= 1_000_000 {
+        let whole = abs / 1_000_000
+        let dec = (abs % 1_000_000) / 10_000
+        let pad = if dec < 10 { "0" } else { "" }
+        "${neg}${whole}.${pad}${dec} M/h"
+    } else if abs >= 1_000 {
+        let kk = abs / 1_000
+        "${neg}${kk} kk/h"
+    } else {
+        "${neg}${abs} k/h"
+    }
+}
+
+pub fn format_timer(secs: u64) -> str {
+    let h = secs / 3600
+    let m = (secs % 3600) / 60
+    let s = secs % 60
+    let hs = if h < 10 { "0${h}" } else { "${h}" }
+    let ms = if m < 10 { "0${m}" } else { "${m}" }
+    let ss = if s < 10 { "0${s}" } else { "${s}" }
+    "${hs}:${ms}:${ss}"
+}
+
+test "deterministic Chrono Kamas/h using Clock.Test effect" {
+    provide { std.sys.Clock.Test } {
+        let t = ChronoTracker.new()
+        t.toggle()
+        t.gross_kamas = 500_000
+        t.costs_kamas = 50_000
+        t.hunts_completed = 6
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_800_000_000_000 })
+        assert t.elapsed_secs() == 1800
+        assert t.net_kamas() == 450_000
+        assert t.kamas_per_hour() == 900_000
+        assert t.hunts_per_hour_x10() == 120
+        assert format_kph_short(t.kamas_per_hour()) == "900 kk/h"
+        assert format_kamas(1_250_000) == "1 250 000 k"
+        assert format_timer(2538) == "00:42:18"
+    }
+}
+
+test "in-memory session persistence using MemFs effect" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let t = ChronoTracker.new()
+        t.toggle()
+        t.gross_kamas = 750_000
+        t.costs_kamas = 40_000
+        t.hunts_completed = 10
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_800_000_000_000 })
+        let saved = t.commit_session()
+        assert saved.is_some()
+        save_sessions("/sessions.json", t.history.clone())?
+        let loaded = load_sessions("/sessions.json")
+        assert loaded.len() == 1
+        assert loaded[0].net_kamas == 710_000
+        assert loaded[0].hunts_completed == 10
+    }
+}
+
+test "parse_kamas handles Dofus shorthands" {
+    assert parse_kamas("150000") == .Some(150_000)
+    assert parse_kamas("150kk") == .Some(150_000)
+    assert parse_kamas("1.5m") == .Some(1_500_000)
+    assert parse_kamas("") == .None
+}

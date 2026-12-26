@@ -11,7 +11,7 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("DracoHunt — Overlay Chasse & Kamas/h")
+            .with_title("KamaHunt — Overlay Chasse & Kamas/h")
             .with_inner_size([356.0, 640.0])
             .with_min_inner_size([290.0, 60.0])
             .with_decorations(false)
@@ -22,8 +22,8 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "DracoHunt",
+        "KamaHunt",
         options,
-        Box::new(|cc| Ok(Box::new(app::DracoHuntApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::KamaHuntApp::new(cc)))),
     )
 }

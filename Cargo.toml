@@ -1,8 +1,8 @@
 [package]
-name = "draco-hunt"
-version = "0.1.0"
+name = "kama-hunt"
+version = "0.2.0"
 edition = "2021"
-description = "Overlay Rust ultra-léger pour Chasses au Trésor & Chrono Kamas/h sur Dofus (Draconiros)"
+description = "Overlay natif ultra-léger pour Chasses au Trésor & Chrono Kamas/h sur Dofus 3 (tous serveurs Mono & Multi)"
 license = "MIT"
 
 [dependencies]
