@@ -248,13 +248,24 @@ impl KamaHuntApp {
     }
 
     fn toggle_compact(&mut self, ctx: &egui::Context) {
-        self.compact_mode = !self.compact_mode;
-        let size = if self.compact_mode {
-            Vec2::from(COMPACT_SIZE)
+        if !self.compact_mode {
+            if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
+                self.settings.window_width = rect.width().max(280.0);
+                self.settings.window_height = rect.height().max(340.0);
+                storage::save_settings(&self.settings);
+            }
+            self.compact_mode = true;
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
+                self.settings.window_width.clamp(280.0, 480.0),
+                COMPACT_SIZE[1],
+            )));
         } else {
-            Vec2::from(EXPANDED_SIZE)
-        };
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+            self.compact_mode = false;
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
+                self.settings.window_width.max(280.0),
+                self.settings.window_height.max(340.0),
+            )));
+        }
     }
 
     fn trigger_sync(&mut self) {
@@ -435,6 +446,12 @@ impl KamaHuntApp {
             ui.spacing_mut().item_spacing.x = 4.0;
 
             if vector_icon_btn(ui, VectorIcon::Close, "Fermer", Some(ACCENT_RED), false).clicked() {
+                if !self.compact_mode {
+                    if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
+                        self.settings.window_width = rect.width().max(280.0);
+                        self.settings.window_height = rect.height().max(340.0);
+                    }
+                }
                 storage::save_settings(&self.settings);
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -1555,6 +1572,24 @@ impl KamaHuntApp {
                     self.dock_window(ctx, true);
                 }
             });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Taille :").size(11.0).color(TEXT_MUTED));
+                for (lbl, w, h) in [
+                    ("Petit", 300.0_f32, 410.0_f32),
+                    ("Normal", 356.0_f32, 520.0_f32),
+                    ("Grand", 420.0_f32, 660.0_f32),
+                ] {
+                    if ui.small_button(lbl).clicked() {
+                        self.compact_mode = false;
+                        self.settings.window_width = w;
+                        self.settings.window_height = h;
+                        changed = true;
+                        ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(w, h)));
+                    }
+                }
+            });
         });
 
         ui.add_space(6.0);
@@ -1771,26 +1806,95 @@ impl eframe::App for KamaHuntApp {
                         }
                     });
 
-                // Subtle bottom-right resize handle for frameless window
-                if !self.compact_mode {
-                    let screen = ui.max_rect();
-                    let grip = egui::Rect::from_min_max(
-                        Pos2::new(screen.max.x - 14.0, screen.max.y - 14.0),
-                        screen.max,
-                    );
-                    let resp = ui.interact(grip, ui.id().with("resize_se"), egui::Sense::drag());
-                    if resp.hovered() {
-                        ctx.set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                // Full 8-direction frameless resize borders & corners
+                let screen = ctx.screen_rect();
+                let border = 6.0_f32;
+                let corner = 12.0_f32;
+                let resize_zones: &[(egui::Rect, egui::ResizeDirection, egui::CursorIcon, &str)] = if self.compact_mode {
+                    &[
+                        (
+                            egui::Rect::from_min_max(screen.min, Pos2::new(screen.min.x + border, screen.max.y)),
+                            egui::ResizeDirection::West,
+                            egui::CursorIcon::ResizeHorizontal,
+                            "rs_w",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.max.x - border, screen.min.y), screen.max),
+                            egui::ResizeDirection::East,
+                            egui::CursorIcon::ResizeHorizontal,
+                            "rs_e",
+                        ),
+                    ]
+                } else {
+                    &[
+                        // Corners first (higher priority)
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.max.x - corner, screen.max.y - corner), screen.max),
+                            egui::ResizeDirection::SouthEast,
+                            egui::CursorIcon::ResizeNwSe,
+                            "rs_se",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.min.x, screen.max.y - corner), Pos2::new(screen.min.x + corner, screen.max.y)),
+                            egui::ResizeDirection::SouthWest,
+                            egui::CursorIcon::ResizeNeSw,
+                            "rs_sw",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.max.x - corner, screen.min.y), Pos2::new(screen.max.x, screen.min.y + corner)),
+                            egui::ResizeDirection::NorthEast,
+                            egui::CursorIcon::ResizeNeSw,
+                            "rs_ne",
+                        ),
+                        (
+                            egui::Rect::from_min_max(screen.min, Pos2::new(screen.min.x + corner, screen.min.y + corner)),
+                            egui::ResizeDirection::NorthWest,
+                            egui::CursorIcon::ResizeNwSe,
+                            "rs_nw",
+                        ),
+                        // Edges
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.min.x, screen.min.y + corner), Pos2::new(screen.min.x + border, screen.max.y - corner)),
+                            egui::ResizeDirection::West,
+                            egui::CursorIcon::ResizeHorizontal,
+                            "rs_w",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.max.x - border, screen.min.y + corner), Pos2::new(screen.max.x, screen.max.y - corner)),
+                            egui::ResizeDirection::East,
+                            egui::CursorIcon::ResizeHorizontal,
+                            "rs_e",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.min.x + corner, screen.max.y - border), Pos2::new(screen.max.x - corner, screen.max.y)),
+                            egui::ResizeDirection::South,
+                            egui::CursorIcon::ResizeVertical,
+                            "rs_s",
+                        ),
+                        (
+                            egui::Rect::from_min_max(Pos2::new(screen.min.x + corner, screen.min.y), Pos2::new(screen.max.x - corner, screen.min.y + border)),
+                            egui::ResizeDirection::North,
+                            egui::CursorIcon::ResizeVertical,
+                            "rs_n",
+                        ),
+                    ]
+                };
+
+                for &(rect, dir, cursor, id_tag) in resize_zones {
+                    let resp = ui.interact(rect, ui.id().with(id_tag), egui::Sense::drag());
+                    if resp.hovered() || resp.dragged() {
+                        ctx.set_cursor_icon(cursor);
                     }
                     if resp.drag_started() {
-                        ctx.send_viewport_cmd(ViewportCommand::BeginResize(
-                            egui::ResizeDirection::SouthEast,
-                        ));
+                        ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
                     }
+                }
+
+                if !self.compact_mode {
                     ui.painter().line_segment(
                         [
-                            Pos2::new(screen.max.x - 9.0, screen.max.y - 3.0),
-                            Pos2::new(screen.max.x - 3.0, screen.max.y - 9.0),
+                            Pos2::new(screen.max.x - 10.0, screen.max.y - 3.0),
+                            Pos2::new(screen.max.x - 3.0, screen.max.y - 10.0),
                         ],
                         Stroke::new(1.2_f32, BORDER_SUBTLE),
                     );

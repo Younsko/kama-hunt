@@ -10,11 +10,15 @@ mod updater;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
+    let saved = storage::load_settings();
+    let init_w = saved.window_width.clamp(280.0, 900.0);
+    let init_h = saved.window_height.clamp(340.0, 1100.0);
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("KamaHunt — Overlay Chasse & Kamas/h")
-            .with_inner_size([356.0, 520.0])
-            .with_min_inner_size([300.0, 56.0])
+            .with_inner_size([init_w, init_h])
+            .with_min_inner_size([280.0, 54.0])
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()

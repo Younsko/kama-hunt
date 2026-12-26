@@ -14,6 +14,18 @@ pub struct AppSettings {
     pub overlay_opacity: f32,
     pub dock_margin_px: f32,
     pub custom_clues_path: Option<String>,
+    #[serde(default = "default_win_w")]
+    pub window_width: f32,
+    #[serde(default = "default_win_h")]
+    pub window_height: f32,
+}
+
+fn default_win_w() -> f32 {
+    356.0
+}
+
+fn default_win_h() -> f32 {
+    520.0
 }
 
 impl Default for AppSettings {
@@ -26,6 +38,8 @@ impl Default for AppSettings {
             overlay_opacity: 0.96,
             dock_margin_px: 12.0,
             custom_clues_path: None,
+            window_width: default_win_w(),
+            window_height: default_win_h(),
         }
     }
 }

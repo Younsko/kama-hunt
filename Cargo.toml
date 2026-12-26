@@ -1,6 +1,6 @@
 [package]
 name = "kama-hunt"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "Overlay natif ultra-léger pour Chasses au Trésor & Chrono Kamas/h sur Dofus 3 (tous serveurs Mono & Multi)"
 license = "MIT"
