@@ -16,14 +16,14 @@ use eframe::egui::{
 use std::fs;
 use std::time::{Duration, Instant};
 
-const EXPANDED_SIZE: [f32; 2] = [356.0, 640.0];
-const COMPACT_SIZE: [f32; 2] = [320.0, 64.0];
+const EXPANDED_SIZE: [f32; 2] = [356.0, 520.0];
+const COMPACT_SIZE: [f32; 2] = [320.0, 58.0];
 
 // Dark Dofus 3 palette
-const BG_BASE: Color32 = Color32::from_rgb(18, 20, 26);
-const BG_PANEL: Color32 = Color32::from_rgb(26, 29, 38);
-const BG_CARD: Color32 = Color32::from_rgb(33, 37, 49);
-const BG_CARD_HOVER: Color32 = Color32::from_rgb(43, 49, 65);
+const BG_BASE: Color32 = Color32::from_rgb(16, 18, 24);
+const BG_PANEL: Color32 = Color32::from_rgb(24, 27, 36);
+const BG_CARD: Color32 = Color32::from_rgb(30, 34, 46);
+const BG_CARD_HOVER: Color32 = Color32::from_rgb(40, 46, 62);
 const BORDER_SUBTLE: Color32 = Color32::from_rgb(52, 58, 76);
 const ACCENT_GOLD: Color32 = Color32::from_rgb(238, 185, 68);
 const ACCENT_EMERALD: Color32 = Color32::from_rgb(58, 204, 138);
@@ -39,6 +39,24 @@ enum ActiveTab {
     Settings,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VectorIcon {
+    Pin,
+    DockLeft,
+    DockRight,
+    Collapse,
+    Expand,
+    Close,
+    ArrowUp,
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    Check,
+    Copy,
+    Paste,
+    Reset,
+}
+
 pub struct KamaHuntApp {
     tab: ActiveTab,
     compact_mode: bool,
@@ -46,6 +64,7 @@ pub struct KamaHuntApp {
     db: ClueDatabase,
     api: ApiWorker,
     syncing: bool,
+    last_sync_error: Option<String>,
     wg_pending: bool,
     clipboard: Option<Clipboard>,
 
@@ -82,15 +101,9 @@ impl KamaHuntApp {
         let db = load_cached_db(overrides);
         let api = ApiWorker::spawn();
 
-        let should_auto_sync = !db.has_map_data();
-        if should_auto_sync {
-            api.send(ApiCommand::SyncCluesExport {
-                api_base_url: settings.api_base_url.clone(),
-            });
-        }
-
+        let should_auto_sync = false;
         let clipboard = Clipboard::new().ok();
-        let coord = Coord::new(0, 0);
+        let coord = Coord::new(4, -12);
 
         let mut app = Self {
             tab: ActiveTab::TreasureHunt,
@@ -99,11 +112,12 @@ impl KamaHuntApp {
             db,
             api,
             syncing: should_auto_sync,
+            last_sync_error: None,
             wg_pending: false,
             clipboard,
             coord,
-            x_input: "0".to_string(),
-            y_input: "0".to_string(),
+            x_input: "4".to_string(),
+            y_input: "-12".to_string(),
             direction: Direction::North,
             clue_query: String::new(),
             phorreur_mode: false,
@@ -238,6 +252,7 @@ impl KamaHuntApp {
             return;
         }
         self.syncing = true;
+        self.last_sync_error = None;
         self.set_toast("Téléchargement base indices DBI...", ACCENT_BLUE);
         self.api.send(ApiCommand::SyncCluesExport {
             api_base_url: self.settings.api_base_url.clone(),
@@ -249,9 +264,11 @@ impl KamaHuntApp {
             match evt {
                 ApiEvent::SyncStarted => {
                     self.syncing = true;
+                    self.last_sync_error = None;
                 }
                 ApiEvent::SyncSucceeded { export } => {
                     self.syncing = false;
+                    self.last_sync_error = None;
                     let overrides = self.db.user_overrides.clone();
                     self.db = ClueDatabase::from_dbi_export(
                         export,
@@ -269,6 +286,7 @@ impl KamaHuntApp {
                 }
                 ApiEvent::SyncFailed { error } => {
                     self.syncing = false;
+                    self.last_sync_error = Some(error.clone());
                     self.set_toast(error, ACCENT_RED);
                 }
                 ApiEvent::WorldGraphResult {
@@ -362,13 +380,13 @@ impl KamaHuntApp {
         // Title + live badge
         let mut child = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(bar_rect.shrink2(Vec2::new(8.0, 2.0)))
+                .max_rect(bar_rect.shrink2(Vec2::new(10.0, 2.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
         child.label(
-            RichText::new("⚔ KamaHunt")
+            RichText::new("KamaHunt")
                 .strong()
-                .size(13.0)
+                .size(13.5)
                 .color(ACCENT_GOLD),
         );
         if self.chrono.running {
@@ -382,32 +400,60 @@ impl KamaHuntApp {
             );
         }
 
-        // Right-aligned window controls
+        // Right-aligned window controls (crisp custom vector icons)
         child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.spacing_mut().item_spacing.x = 4.0;
 
-            if icon_btn(ui, "✕", "Fermer", Some(ACCENT_RED), false).clicked() {
+            if vector_icon_btn(ui, VectorIcon::Close, "Fermer", Some(ACCENT_RED), false).clicked() {
                 storage::save_settings(&self.settings);
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
 
-            let compact_icon = if self.compact_mode { "▸" } else { "▾" };
-            if icon_btn(ui, compact_icon, "Mode compact / déplier", None, self.compact_mode).clicked() {
+            let compact_icon = if self.compact_mode {
+                VectorIcon::Expand
+            } else {
+                VectorIcon::Collapse
+            };
+            if vector_icon_btn(
+                ui,
+                compact_icon,
+                "Mode compact / déplier",
+                None,
+                self.compact_mode,
+            )
+            .clicked()
+            {
                 self.toggle_compact(ctx);
             }
 
-            if icon_btn(ui, "⇥", "Ancrer à droite de l'écran", None, false).clicked() {
+            if vector_icon_btn(
+                ui,
+                VectorIcon::DockRight,
+                "Ancrer à droite de l'écran",
+                None,
+                false,
+            )
+            .clicked()
+            {
                 self.dock_window(ctx, true);
             }
 
-            if icon_btn(ui, "⇤", "Ancrer à gauche de l'écran", None, false).clicked() {
+            if vector_icon_btn(
+                ui,
+                VectorIcon::DockLeft,
+                "Ancrer à gauche de l'écran",
+                None,
+                false,
+            )
+            .clicked()
+            {
                 self.dock_window(ctx, false);
             }
 
             let pinned = self.settings.always_on_top;
-            if icon_btn(
+            if vector_icon_btn(
                 ui,
-                "📌",
+                VectorIcon::Pin,
                 if pinned {
                     "Épinglé au-dessus (cliquer pour détacher)"
                 } else {
@@ -448,7 +494,7 @@ impl KamaHuntApp {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let play_lbl = if self.chrono.running { "⏸" } else { "▶" };
+                let play_lbl = if self.chrono.running { "Pause" } else { "Play" };
                 if ui.small_button(play_lbl).clicked() {
                     self.chrono.toggle_run();
                 }
@@ -465,20 +511,20 @@ impl KamaHuntApp {
     fn render_tabs(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let w = (ui.available_width() - 44.0) / 2.0;
+            let w = (ui.available_width() - 50.0) / 2.0;
 
-            if tab_pill(ui, "🗺 Chasse", self.tab == ActiveTab::TreasureHunt, w).clicked() {
+            if tab_pill(ui, "Chasse", self.tab == ActiveTab::TreasureHunt, w).clicked() {
                 self.tab = ActiveTab::TreasureHunt;
             }
             let chrono_label = if self.chrono.running {
-                format!("⏱ {}", format_duration(self.chrono.elapsed()))
+                format!("Chrono {}", format_duration(self.chrono.elapsed()))
             } else {
-                "⏱ Chrono K/h".to_string()
+                "Chrono K/h".to_string()
             };
             if tab_pill(ui, &chrono_label, self.tab == ActiveTab::ChronoKamas, w).clicked() {
                 self.tab = ActiveTab::ChronoKamas;
             }
-            if tab_pill(ui, "⚙", self.tab == ActiveTab::Settings, 32.0).clicked() {
+            if tab_pill(ui, "Opt", self.tab == ActiveTab::Settings, 38.0).clicked() {
                 self.tab = if self.tab == ActiveTab::Settings {
                     ActiveTab::TreasureHunt
                 } else {
@@ -496,14 +542,14 @@ impl KamaHuntApp {
 
                 let x_resp = ui.add(
                     TextEdit::singleline(&mut self.x_input)
-                        .desired_width(42.0)
+                        .desired_width(44.0)
                         .hint_text("X")
                         .horizontal_align(Align::Center),
                 );
                 ui.label(RichText::new(",").color(TEXT_MUTED));
                 let y_resp = ui.add(
                     TextEdit::singleline(&mut self.y_input)
-                        .desired_width(42.0)
+                        .desired_width(44.0)
                         .hint_text("Y")
                         .horizontal_align(Align::Center),
                 );
@@ -519,11 +565,16 @@ impl KamaHuntApp {
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    if ui
-                        .button(RichText::new("✓ Fin").size(11.5).color(ACCENT_EMERALD))
-                        .on_hover_text("Marquer chasse terminée (+1 dans Chrono K/h) et réinitialiser l'historique")
-                        .clicked()
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if pill_action_btn(
+                        ui,
+                        Some(VectorIcon::Check),
+                        "Fin",
+                        ACCENT_EMERALD,
+                        Color32::from_rgb(30, 52, 44),
+                    )
+                    .on_hover_text("Marquer chasse terminée (+1 dans Chrono K/h)")
+                    .clicked()
                     {
                         self.chrono.ensure_started();
                         self.chrono.hunts_completed += 1;
@@ -538,44 +589,47 @@ impl KamaHuntApp {
                             ACCENT_EMERALD,
                         );
                     }
-                    if ui
-                        .button(RichText::new("↺").size(12.0))
-                        .on_hover_text("Nouvelle chasse (vider étapes)")
-                        .clicked()
+                    if vector_icon_btn(
+                        ui,
+                        VectorIcon::Reset,
+                        "Nouvelle chasse (vider étapes)",
+                        None,
+                        false,
+                    )
+                    .clicked()
                     {
                         self.steps.clear();
                         self.clue_query.clear();
                         self.phorreur_mode = false;
                         self.set_toast("Nouvelle chasse prête", ACCENT_GOLD);
                     }
-                    if ui
-                        .button(RichText::new("📋").size(12.0))
-                        .on_hover_text("Coller coordonnées depuis le presse-papiers ([4,-12], /travel...)")
-                        .clicked()
+                    if vector_icon_btn(
+                        ui,
+                        VectorIcon::Paste,
+                        "Coller coordonnées depuis le presse-papiers ([4,-12], /travel...)",
+                        None,
+                        false,
+                    )
+                    .clicked()
                     {
                         self.paste_coords_from_clipboard();
                     }
                 });
             });
 
-            ui.add_space(4.0);
+            ui.add_space(6.0);
 
-            // Quick /travel bar + Undo
+            // Quick /travel bar + Phorreur + Undo
             ui.horizontal(|ui| {
-                let travel_btn = egui::Button::new(
-                    RichText::new(format!("📋 {}", self.last_travel))
-                        .monospace()
-                        .size(12.0)
-                        .color(ACCENT_GOLD),
+                if pill_action_btn(
+                    ui,
+                    Some(VectorIcon::Copy),
+                    &self.last_travel.clone(),
+                    ACCENT_GOLD,
+                    BG_PANEL,
                 )
-                .fill(BG_PANEL)
-                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-                .corner_radius(CornerRadius::same(6));
-
-                if ui
-                    .add(travel_btn)
-                    .on_hover_text("Cliquer pour copier la commande /travel")
-                    .clicked()
+                .on_hover_text("Cliquer pour copier la commande /travel")
+                .clicked()
                 {
                     let cmd = self.last_travel.clone();
                     if self.copy_text(&cmd) {
@@ -586,7 +640,7 @@ impl KamaHuntApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if !self.steps.is_empty() {
                         if ui
-                            .small_button("↶ Annuler")
+                            .small_button("Annuler")
                             .on_hover_text("Revenir à l'étape précédente (Ctrl+Z)")
                             .clicked()
                         {
@@ -596,7 +650,11 @@ impl KamaHuntApp {
                     if ui
                         .selectable_label(
                             self.phorreur_mode,
-                            RichText::new("🐾 Phorreur").size(11.5),
+                            RichText::new("Phorreur").size(11.5).color(if self.phorreur_mode {
+                                ACCENT_GOLD
+                            } else {
+                                TEXT_MUTED
+                            }),
                         )
                         .on_hover_text("Saut rapide +1 à +10 maps dans la direction pour les Phorreurs")
                         .clicked()
@@ -609,41 +667,19 @@ impl KamaHuntApp {
 
         ui.add_space(6.0);
 
-        // --- 2. Direction Selector (Compact D-Pad + 4 inline buttons) ---
+        // --- 2. Direction Selector (Custom vector arrows + Search) ---
         card_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let w = (ui.available_width() - 15.0) / 4.0;
-                for dir in [
-                    Direction::North,
-                    Direction::South,
-                    Direction::West,
-                    Direction::East,
+                for (dir, icon) in [
+                    (Direction::North, VectorIcon::ArrowUp),
+                    (Direction::South, VectorIcon::ArrowDown),
+                    (Direction::West, VectorIcon::ArrowLeft),
+                    (Direction::East, VectorIcon::ArrowRight),
                 ] {
                     let active = self.direction == dir;
-                    let fill = if active {
-                        Color32::from_rgb(46, 74, 62)
-                    } else {
-                        BG_PANEL
-                    };
-                    let stroke = if active {
-                        Stroke::new(1.5_f32, ACCENT_EMERALD)
-                    } else {
-                        Stroke::new(1.0_f32, BORDER_SUBTLE)
-                    };
-                    let text_col = if active { ACCENT_EMERALD } else { TEXT_PRIMARY };
-                    let btn = egui::Button::new(
-                        RichText::new(format!("{} {}", dir.arrow(), dir.label_fr()))
-                            .strong()
-                            .size(12.5)
-                            .color(text_col),
-                    )
-                    .min_size(Vec2::new(w, 30.0))
-                    .fill(fill)
-                    .stroke(stroke)
-                    .corner_radius(CornerRadius::same(6));
-
-                    if ui.add(btn).clicked() {
+                    if direction_btn(ui, icon, dir.label_fr(), active, w).clicked() {
                         self.direction = dir;
                         self.focus_search_next_frame = true;
                     }
@@ -659,16 +695,25 @@ impl KamaHuntApp {
                     TextEdit::singleline(&mut self.clue_query)
                         .id(search_id)
                         .desired_width(ui.available_width() - 28.0)
-                        .hint_text("🔍 Indice (ex: epou, pelle, char...) — Entrée = valider"),
+                        .hint_text("Indice (ex: epou, pelle, char...) — Entrée = valider"),
                 );
                 if self.focus_search_next_frame {
                     search.request_focus();
                     self.focus_search_next_frame = false;
                 }
 
-                if ui
-                    .add_enabled(!self.clue_query.is_empty(), egui::Button::new("✕"))
-                    .clicked()
+                if vector_icon_btn(
+                    ui,
+                    VectorIcon::Close,
+                    "Effacer la recherche",
+                    if self.clue_query.is_empty() {
+                        Some(BORDER_SUBTLE)
+                    } else {
+                        Some(TEXT_MUTED)
+                    },
+                    false,
+                )
+                .clicked()
                 {
                     self.clue_query.clear();
                     self.focus_search_next_frame = true;
@@ -681,24 +726,26 @@ impl KamaHuntApp {
         // --- 3. Phorreur Quick Jump OR Clue Matches ---
         let is_phorreur_query =
             self.phorreur_mode || normalize_fr(&self.clue_query).contains("phoro");
+        let steps_reserve = if self.steps.is_empty() { 30.0 } else { 112.0 };
+        let card_min_h = (ui.available_height() - steps_reserve).max(160.0);
 
         if is_phorreur_query {
             card_frame().show(ui, |ui| {
+                ui.set_min_height(card_min_h);
                 ui.label(
                     RichText::new(format!(
-                        "🐾 Saut Phorreur vers {} ({})",
+                        "Saut Phorreur vers {}",
                         self.direction.label_fr(),
-                        self.direction.arrow()
                     ))
                     .strong()
                     .color(ACCENT_GOLD),
                 );
                 ui.label(
-                    RichText::new("Les Phorreurs apparaissent aléatoirement (1 à 10 maps). Clique pour sauter & copier /travel :")
+                    RichText::new("Les Phorreurs apparaissent entre 1 et 10 maps. Clique pour sauter & copier /travel :")
                         .size(11.0)
                         .color(TEXT_MUTED),
                 );
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 egui::Grid::new("phorreur_grid")
                     .num_columns(2)
                     .spacing([6.0, 5.0])
@@ -707,7 +754,7 @@ impl KamaHuntApp {
                             let target = self.coord.step(self.direction, d);
                             let btn = egui::Button::new(
                                 RichText::new(format!(
-                                    "+{} map{}  →  {}",
+                                    "+{} map{}  ->  {}",
                                     d,
                                     if d > 1 { "s" } else { "" },
                                     target.display_bracket()
@@ -761,15 +808,14 @@ impl KamaHuntApp {
                 }
             }
 
-            // Results list
-            let list_height = (ui.available_height() - 125.0).max(160.0);
+            // Results card fills remaining height (zero dead black space)
             card_frame().show(ui, |ui| {
+                ui.set_min_height(card_min_h);
                 ui.horizontal(|ui| {
                     let heading = if self.db.has_map_data() {
                         format!(
-                            "Indices vers {} {} ({})",
+                            "Indices vers {} ({})",
                             self.direction.label_fr(),
-                            self.direction.arrow(),
                             dir_matches.len()
                         )
                     } else {
@@ -796,35 +842,47 @@ impl KamaHuntApp {
                 ui.add_space(4.0);
 
                 if !self.db.has_map_data() {
+                    ui.add_space(10.0);
                     ui.vertical_centered(|ui| {
-                        ui.add_space(12.0);
                         ui.label(
                             RichText::new("Synchronise la base communautaire DBI (MIT) pour activer la détection instantanée sur toute la carte.")
                                 .size(11.5)
                                 .color(TEXT_MUTED),
                         );
-                        ui.add_space(6.0);
+                        if let Some(err) = &self.last_sync_error {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(format!("Erreur sync : {}", err))
+                                    .size(11.0)
+                                    .color(ACCENT_RED),
+                            );
+                        }
+                        ui.add_space(10.0);
                         let sync_lbl = if self.syncing {
-                            "⟳ Synchronisation en cours..."
+                            "Synchronisation en cours..."
                         } else {
-                            "⟳ Synchroniser les indices DBI"
+                            "Synchroniser les indices DBI"
                         };
-                        if ui
-                            .add_enabled(!self.syncing, egui::Button::new(sync_lbl))
-                            .clicked()
-                        {
+                        let sync_btn = egui::Button::new(
+                            RichText::new(sync_lbl).strong().color(ACCENT_GOLD),
+                        )
+                        .min_size(Vec2::new(210.0, 30.0))
+                        .fill(BG_PANEL)
+                        .stroke(Stroke::new(1.0_f32, ACCENT_GOLD))
+                        .corner_radius(CornerRadius::same(6));
+                        if ui.add_enabled(!self.syncing, sync_btn).clicked() {
                             self.trigger_sync();
                         }
-                        ui.add_space(8.0);
                     });
                 }
 
                 let mut clicked_match: Option<SolverMatch> = None;
                 let mut wg_request: Option<(i32, String)> = None;
+                let scroll_h = (ui.available_height() - 4.0).max(80.0);
 
                 ScrollArea::vertical()
                     .id_salt("clue_results_scroll")
-                    .max_height(list_height)
+                    .max_height(scroll_h)
                     .show(ui, |ui| {
                         if !dir_matches.is_empty() {
                             for (idx, m) in dir_matches.iter().enumerate() {
@@ -848,7 +906,7 @@ impl KamaHuntApp {
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.horizontal(|ui| {
-                                            let star = if m.from_user_override { "★ " } else { "" };
+                                            let star = if m.from_user_override { "* " } else { "" };
                                             ui.label(
                                                 RichText::new(format!("{}{}", star, m.clue_name_fr))
                                                     .size(12.5)
@@ -917,7 +975,7 @@ impl KamaHuntApp {
                                     if ui
                                         .add_enabled(
                                             !self.wg_pending,
-                                            egui::Button::new(format!("🌐 {}", cname)),
+                                            egui::Button::new(format!("WG: {}", cname)),
                                         )
                                         .clicked()
                                     {
@@ -966,7 +1024,7 @@ impl KamaHuntApp {
                 );
                 ScrollArea::vertical()
                     .id_salt("steps_scroll")
-                    .max_height(68.0)
+                    .max_height(62.0)
                     .show(ui, |ui| {
                         for (i, s) in self.steps.iter().enumerate().rev() {
                             ui.horizontal(|ui| {
@@ -976,9 +1034,13 @@ impl KamaHuntApp {
                                         .color(TEXT_MUTED),
                                 );
                                 ui.label(
-                                    RichText::new(format!("{} {}", s.direction.arrow(), s.clue_label))
-                                        .size(11.0)
-                                        .color(TEXT_PRIMARY),
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        s.direction.label_fr(),
+                                        s.clue_label
+                                    ))
+                                    .size(11.0)
+                                    .color(TEXT_PRIMARY),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
@@ -1002,7 +1064,7 @@ impl KamaHuntApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let status = if self.syncing {
-                "⟳ Sync DBI en cours...".to_string()
+                "Sync DBI en cours...".to_string()
             } else if self.db.has_map_data() {
                 format!(
                     "DBI : {} indices • {} maps ({})",
@@ -1016,7 +1078,10 @@ impl KamaHuntApp {
             ui.label(RichText::new(status).size(10.0).color(TEXT_MUTED));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .add_enabled(!self.syncing, egui::Button::new(RichText::new("⟳").size(11.0)))
+                    .add_enabled(
+                        !self.syncing,
+                        egui::Button::new(RichText::new("Sync").size(10.5)),
+                    )
                     .on_hover_text("Rafraîchir les indices depuis l'API DBI (MIT)")
                     .clicked()
                 {
@@ -1099,9 +1164,9 @@ impl KamaHuntApp {
             ui.horizontal(|ui| {
                 let btn_w = (ui.available_width() - 12.0) / 3.0;
                 let (play_txt, play_col) = if self.chrono.running {
-                    ("⏸ Pause", ACCENT_GOLD)
+                    ("Pause", ACCENT_GOLD)
                 } else {
-                    ("▶ Start", ACCENT_EMERALD)
+                    ("Start", ACCENT_EMERALD)
                 };
                 if ui
                     .add(
@@ -1116,7 +1181,7 @@ impl KamaHuntApp {
 
                 if ui
                     .add(
-                        egui::Button::new(RichText::new("💾 Sauver").color(ACCENT_BLUE))
+                        egui::Button::new(RichText::new("Sauver").color(ACCENT_BLUE))
                             .min_size(Vec2::new(btn_w, 28.0))
                             .fill(BG_PANEL),
                     )
@@ -1135,7 +1200,7 @@ impl KamaHuntApp {
 
                 if ui
                     .add(
-                        egui::Button::new(RichText::new("↺ Reset").color(ACCENT_RED))
+                        egui::Button::new(RichText::new("Reset").color(ACCENT_RED))
                             .min_size(Vec2::new(btn_w, 28.0))
                             .fill(BG_PANEL),
                     )
@@ -1179,7 +1244,7 @@ impl KamaHuntApp {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(format!(
-                            "🗺 {} chasse(s) • {:.1}/h",
+                            "{} chasse(s) • {:.1}/h",
                             self.chrono.hunts_completed,
                             self.chrono.hunts_per_hour()
                         ))
@@ -1216,7 +1281,7 @@ impl KamaHuntApp {
                     });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
-                        .small_button(format!("🗺 +1 ({})", self.chrono.hunts_completed))
+                        .small_button(format!("+1 ({})", self.chrono.hunts_completed))
                         .on_hover_text("Incrémenter le compteur de chasses")
                         .clicked()
                     {
@@ -1323,7 +1388,7 @@ impl KamaHuntApp {
             let board = self.chrono.activity_leaderboard();
             if !board.is_empty() {
                 ui.label(
-                    RichText::new("🏆 Ton Top Activités")
+                    RichText::new("Ton Top Activités")
                         .size(11.5)
                         .strong()
                         .color(ACCENT_GOLD),
@@ -1377,7 +1442,7 @@ impl KamaHuntApp {
                                 .color(TEXT_PRIMARY),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button("✕").clicked() {
+                                if ui.small_button("X").clicked() {
                                     to_delete = Some(s.id);
                                 }
                                 ui.label(
@@ -1399,7 +1464,7 @@ impl KamaHuntApp {
         let mut changed = false;
         card_frame().show(ui, |ui| {
             ui.label(
-                RichText::new("⚙ Paramètres Overlay")
+                RichText::new("Paramètres Overlay")
                     .strong()
                     .color(ACCENT_GOLD),
             );
@@ -1437,7 +1502,7 @@ impl KamaHuntApp {
             }
 
             ui.add_space(6.0);
-            ui.label(RichText::new("URL API DBI (open-source MIT)").size(11.0).color(TEXT_MUTED));
+            ui.label(RichText::new("URL API DBI (optionnel)").size(11.0).color(TEXT_MUTED));
             if ui
                 .add(
                     TextEdit::singleline(&mut self.settings.api_base_url)
@@ -1451,12 +1516,12 @@ impl KamaHuntApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!self.syncing, egui::Button::new("⟳ Sync DBI maintenant"))
+                    .add_enabled(!self.syncing, egui::Button::new("Sync DBI"))
                     .clicked()
                 {
                     self.trigger_sync();
                 }
-                if ui.button("⇥ Ancrer droite").clicked() {
+                if ui.button("Ancrer droite").clicked() {
                     self.dock_window(ctx, true);
                 }
             });
@@ -1467,7 +1532,7 @@ impl KamaHuntApp {
         // Local JSON import
         card_frame().show(ui, |ui| {
             ui.label(
-                RichText::new("📂 Importer un fichier clues export JSON local")
+                RichText::new("Importer un fichier clues export JSON local")
                     .strong()
                     .size(11.5)
                     .color(TEXT_PRIMARY),
@@ -1506,7 +1571,7 @@ impl KamaHuntApp {
         ui.add_space(6.0);
 
         card_frame().show(ui, |ui| {
-            ui.label(RichText::new("⌨ Raccourcis clavier").strong().size(11.5).color(ACCENT_GOLD));
+            ui.label(RichText::new("Raccourcis clavier").strong().size(11.5).color(ACCENT_GOLD));
             ui.label(RichText::new("• Alt + Flèches : changer de direction + focus recherche").size(11.0).color(TEXT_MUTED));
             ui.label(RichText::new("• Entrée : valider le 1er indice + copier /travel").size(11.0).color(TEXT_MUTED));
             ui.label(RichText::new("• Ctrl + Z : annuler la dernière étape").size(11.0).color(TEXT_MUTED));
@@ -1525,7 +1590,7 @@ impl KamaHuntApp {
                     .color(TEXT_MUTED),
             );
             ui.label(
-                RichText::new("Données communautaires : Dofus Batteries Included (DBI API, licence MIT). 100% passif, zéro lecture mémoire/paquets.")
+                RichText::new("Base embarquée 100% hors-ligne (179 indices, 11 236 maps). Zéro lecture mémoire/paquets.")
                     .size(10.0)
                     .color(TEXT_MUTED),
             );
@@ -1638,27 +1703,227 @@ fn card_frame() -> Frame {
     Frame::new()
         .fill(BG_CARD)
         .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .corner_radius(CornerRadius::same(7))
-        .inner_margin(Margin::same(8))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
 }
 
-fn icon_btn(
+fn vector_icon_btn(
     ui: &mut egui::Ui,
-    icon: &str,
+    icon: VectorIcon,
     tooltip: &str,
     color: Option<Color32>,
     active: bool,
 ) -> egui::Response {
-    let btn = egui::Button::new(
-        RichText::new(icon)
-            .size(12.0)
-            .color(color.unwrap_or(TEXT_PRIMARY)),
-    )
-    .min_size(Vec2::new(24.0, 22.0))
-    .fill(if active { BG_CARD_HOVER } else { Color32::TRANSPARENT })
-    .stroke(Stroke::NONE)
-    .corner_radius(CornerRadius::same(4));
-    ui.add(btn).on_hover_text(tooltip)
+    let size = Vec2::new(26.0, 24.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.is_pointer_button_down_on() {
+            Color32::from_rgb(54, 62, 82)
+        } else if resp.hovered() || active {
+            BG_CARD_HOVER
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), fill);
+        if active {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(5),
+                Stroke::new(1.0_f32, color.unwrap_or(ACCENT_GOLD)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let icon_col = color.unwrap_or(if resp.hovered() {
+            TEXT_PRIMARY
+        } else {
+            TEXT_MUTED
+        });
+        paint_vector_icon(ui.painter(), rect.center(), 5.5, icon, icon_col);
+    }
+    if resp.hovered() {
+        ctx_cursor_pointer(ui);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+fn pill_action_btn(
+    ui: &mut egui::Ui,
+    icon: Option<VectorIcon>,
+    label: &str,
+    fg: Color32,
+    bg: Color32,
+) -> egui::Response {
+    let text = RichText::new(label).monospace().size(11.5).color(fg);
+    let icon_pad = if icon.is_some() { 18.0 } else { 0.0 };
+    let galley = ui.painter().layout_no_wrap(
+        text.text().to_string(),
+        FontId::monospace(11.5),
+        fg,
+    );
+    let w = galley.size().x + 16.0 + icon_pad;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.hovered() { BG_CARD_HOVER } else { bg };
+        let stroke_col = if resp.hovered() { fg } else { BORDER_SUBTLE };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(6),
+            fill,
+            Stroke::new(1.0_f32, stroke_col),
+            egui::StrokeKind::Inside,
+        );
+        let mut text_x = rect.min.x + 8.0;
+        if let Some(ic) = icon {
+            paint_vector_icon(
+                ui.painter(),
+                Pos2::new(rect.min.x + 13.0, rect.center().y),
+                4.5,
+                ic,
+                fg,
+            );
+            text_x += 16.0;
+        }
+        ui.painter().galley(
+            Pos2::new(text_x, rect.center().y - galley.size().y * 0.5),
+            galley,
+            fg,
+        );
+    }
+    if resp.hovered() {
+        ctx_cursor_pointer(ui);
+    }
+    resp
+}
+
+fn direction_btn(
+    ui: &mut egui::Ui,
+    icon: VectorIcon,
+    label: &str,
+    active: bool,
+    width: f32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 30.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if active {
+            Color32::from_rgb(34, 62, 50)
+        } else if resp.hovered() {
+            BG_CARD_HOVER
+        } else {
+            BG_PANEL
+        };
+        let stroke = if active {
+            Stroke::new(1.5_f32, ACCENT_EMERALD)
+        } else {
+            Stroke::new(1.0_f32, BORDER_SUBTLE)
+        };
+        let fg = if active { ACCENT_EMERALD } else { TEXT_PRIMARY };
+        ui.painter()
+            .rect(rect, CornerRadius::same(6), fill, stroke, egui::StrokeKind::Inside);
+
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(12.0), fg);
+        let total_w = 12.0 + galley.size().x;
+        let start_x = rect.center().x - total_w * 0.5;
+        paint_vector_icon(
+            ui.painter(),
+            Pos2::new(start_x + 4.0, rect.center().y),
+            4.2,
+            icon,
+            fg,
+        );
+        ui.painter().galley(
+            Pos2::new(start_x + 13.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            fg,
+        );
+    }
+    if resp.hovered() {
+        ctx_cursor_pointer(ui);
+    }
+    resp
+}
+
+fn paint_vector_icon(
+    painter: &egui::Painter,
+    c: Pos2,
+    r: f32,
+    icon: VectorIcon,
+    color: Color32,
+) {
+    let s = Stroke::new(1.6_f32, color);
+    match icon {
+        VectorIcon::Close => {
+            painter.line_segment([Pos2::new(c.x - r, c.y - r), Pos2::new(c.x + r, c.y + r)], s);
+            painter.line_segment([Pos2::new(c.x - r, c.y + r), Pos2::new(c.x + r, c.y - r)], s);
+        }
+        VectorIcon::Collapse => {
+            painter.line_segment([Pos2::new(c.x - r, c.y - r * 0.35), Pos2::new(c.x, c.y + r * 0.5)], s);
+            painter.line_segment([Pos2::new(c.x, c.y + r * 0.5), Pos2::new(c.x + r, c.y - r * 0.35)], s);
+        }
+        VectorIcon::Expand => {
+            painter.line_segment([Pos2::new(c.x - r * 0.4, c.y - r), Pos2::new(c.x + r * 0.5, c.y)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.5, c.y), Pos2::new(c.x - r * 0.4, c.y + r)], s);
+        }
+        VectorIcon::DockRight => {
+            painter.line_segment([Pos2::new(c.x + r, c.y - r), Pos2::new(c.x + r, c.y + r)], s);
+            painter.line_segment([Pos2::new(c.x - r, c.y), Pos2::new(c.x + r * 0.45, c.y)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.1, c.y - r * 0.55), Pos2::new(c.x + r * 0.45, c.y)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.1, c.y + r * 0.55), Pos2::new(c.x + r * 0.45, c.y)], s);
+        }
+        VectorIcon::DockLeft => {
+            painter.line_segment([Pos2::new(c.x - r, c.y - r), Pos2::new(c.x - r, c.y + r)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.45, c.y), Pos2::new(c.x + r, c.y)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.1, c.y - r * 0.55), Pos2::new(c.x - r * 0.45, c.y)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.1, c.y + r * 0.55), Pos2::new(c.x - r * 0.45, c.y)], s);
+        }
+        VectorIcon::Pin => {
+            painter.circle_stroke(Pos2::new(c.x, c.y - r * 0.35), r * 0.48, s);
+            painter.line_segment([Pos2::new(c.x, c.y + r * 0.12), Pos2::new(c.x, c.y + r)], s);
+        }
+        VectorIcon::ArrowUp => {
+            painter.line_segment([Pos2::new(c.x, c.y + r), Pos2::new(c.x, c.y - r)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.7, c.y - r * 0.15), Pos2::new(c.x, c.y - r)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.7, c.y - r * 0.15), Pos2::new(c.x, c.y - r)], s);
+        }
+        VectorIcon::ArrowDown => {
+            painter.line_segment([Pos2::new(c.x, c.y - r), Pos2::new(c.x, c.y + r)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.7, c.y + r * 0.15), Pos2::new(c.x, c.y + r)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.7, c.y + r * 0.15), Pos2::new(c.x, c.y + r)], s);
+        }
+        VectorIcon::ArrowLeft => {
+            painter.line_segment([Pos2::new(c.x + r, c.y), Pos2::new(c.x - r, c.y)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.15, c.y - r * 0.7), Pos2::new(c.x - r, c.y)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.15, c.y + r * 0.7), Pos2::new(c.x - r, c.y)], s);
+        }
+        VectorIcon::ArrowRight => {
+            painter.line_segment([Pos2::new(c.x - r, c.y), Pos2::new(c.x + r, c.y)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.15, c.y - r * 0.7), Pos2::new(c.x + r, c.y)], s);
+            painter.line_segment([Pos2::new(c.x + r * 0.15, c.y + r * 0.7), Pos2::new(c.x + r, c.y)], s);
+        }
+        VectorIcon::Check => {
+            painter.line_segment([Pos2::new(c.x - r * 0.8, c.y + r * 0.1), Pos2::new(c.x - r * 0.15, c.y + r * 0.75)], s);
+            painter.line_segment([Pos2::new(c.x - r * 0.15, c.y + r * 0.75), Pos2::new(c.x + r * 0.9, c.y - r * 0.65)], s);
+        }
+        VectorIcon::Copy | VectorIcon::Paste => {
+            let r1 = egui::Rect::from_min_max(
+                Pos2::new(c.x - r * 0.75, c.y - r * 0.45),
+                Pos2::new(c.x + r * 0.35, c.y + r * 0.85),
+            );
+            let r2 = egui::Rect::from_min_max(
+                Pos2::new(c.x - r * 0.25, c.y - r * 0.85),
+                Pos2::new(c.x + r * 0.8, c.y + r * 0.45),
+            );
+            painter.rect_stroke(r2, CornerRadius::same(1), s, egui::StrokeKind::Inside);
+            painter.rect_filled(r1, CornerRadius::same(1), BG_PANEL);
+            painter.rect_stroke(r1, CornerRadius::same(1), s, egui::StrokeKind::Inside);
+        }
+        VectorIcon::Reset => {
+            painter.circle_stroke(c, r * 0.75, s);
+            painter.line_segment([Pos2::new(c.x + r * 0.2, c.y - r * 0.95), Pos2::new(c.x + r * 0.85, c.y - r * 0.5)], s);
+        }
+    }
 }
 
 fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool, width: f32) -> egui::Response {
@@ -1668,10 +1933,10 @@ fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool, width: f32) -> egui::R
             .size(12.0)
             .color(if active { ACCENT_GOLD } else { TEXT_MUTED }),
     )
-    .min_size(Vec2::new(width, 26.0))
+    .min_size(Vec2::new(width, 28.0))
     .fill(if active { BG_CARD } else { BG_PANEL })
     .stroke(if active {
-        Stroke::new(1.0_f32, ACCENT_GOLD)
+        Stroke::new(1.2_f32, ACCENT_GOLD)
     } else {
         Stroke::new(1.0_f32, BORDER_SUBTLE)
     })

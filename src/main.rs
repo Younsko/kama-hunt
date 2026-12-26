@@ -12,8 +12,8 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("KamaHunt — Overlay Chasse & Kamas/h")
-            .with_inner_size([356.0, 640.0])
-            .with_min_inner_size([290.0, 60.0])
+            .with_inner_size([356.0, 520.0])
+            .with_min_inner_size([300.0, 56.0])
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()

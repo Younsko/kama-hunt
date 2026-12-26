@@ -577,12 +577,24 @@ pub fn main() -> u8 {
         let state = AppState.new()
         let dir = cache_dir()
         let cache_file = "${dir}/clues_cache.json"
-        let raw_opt: Option<str> = try std.sys.Fs.read_text(cache_file)
-        if raw_opt is .Some(raw) {
-            let db_opt: Option<ClueDatabase> = try ClueDatabase.from_dbi_json(raw, "Cache local DBI (MIT)")
+        let loaded_offline = false
+        let local_assets: Option<str> = try std.sys.Fs.read_text("../assets/clues_db.json")
+        if local_assets is .Some(raw_a) {
+            let db_opt: Option<ClueDatabase> = try ClueDatabase.from_dbi_json(raw_a, "Base intégrée hors-ligne (179 indices • 11 236 maps)")
             if db_opt is .Some(db) {
                 state.db = db
-                state.toast = "Cache DBI chargé (${state.db.clues.len()} indices / ${state.db.total_maps} maps)"
+                state.toast = "Base locale prête (${state.db.clues.len()} indices / ${state.db.total_maps} maps)"
+                loaded_offline = true
+            }
+        }
+        if !loaded_offline {
+            let raw_opt: Option<str> = try std.sys.Fs.read_text(cache_file)
+            if raw_opt is .Some(raw) {
+                let db_opt: Option<ClueDatabase> = try ClueDatabase.from_dbi_json(raw, "Cache local (MIT)")
+                if db_opt is .Some(db) {
+                    state.db = db
+                    state.toast = "Cache chargé (${state.db.clues.len()} indices / ${state.db.total_maps} maps)"
+                }
             }
         }
         state.chrono.history = load_sessions("${dir}/sessions.json")

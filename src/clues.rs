@@ -39,6 +39,7 @@ impl Direction {
         }
     }
 
+    #[allow(dead_code)]
     pub fn arrow(self) -> &'static str {
         match self {
             Direction::North => "↑",
@@ -267,10 +268,19 @@ pub struct ClueDatabase {
     pub total_map_records: usize,
 }
 
+const EMBEDDED_CLUES_JSON: &str = include_str!("../assets/clues_db.json");
+
 impl ClueDatabase {
-    /// Creates an empty/bootstrap database preloaded with standard French Dofus clue names
-    /// so autocomplete works immediately even before syncing map data from DBI.
+    /// Loads the complete embedded offline Dofus 3 treasure hunt database (179 clues, 11,236 maps).
     pub fn bootstrap() -> Self {
+        if let Ok(export) = serde_json::from_str::<DbiExportFile>(EMBEDDED_CLUES_JSON) {
+            return Self::from_dbi_export(
+                export,
+                "Base intégrée hors-ligne (100% locale)",
+                Vec::new(),
+            );
+        }
+
         let mut clues = Vec::new();
         let mut clue_by_id = HashMap::new();
         for (idx, &name) in BUILTIN_FR_CLUES.iter().enumerate() {
@@ -288,8 +298,8 @@ impl ClueDatabase {
             clue_by_id,
             clues_by_pos: HashMap::new(),
             user_overrides: Vec::new(),
-            source_label: "Liste FR intégrée (Sync DBI requise pour positions)".to_string(),
-            last_updated: "Non synchronisé".to_string(),
+            source_label: "Liste FR intégrée".to_string(),
+            last_updated: "Hors-ligne".to_string(),
             total_map_records: 0,
         }
     }
