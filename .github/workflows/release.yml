@@ -57,11 +57,13 @@ jobs:
 
   build-blood:
     name: Blood Check, Test & Build (Linux x64)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      BLOOD_CC: /usr/bin/clang
     steps:
       - uses: actions/checkout@v4
-      - name: Install Clang and Linux GUI deps
-        run: sudo apt-get update && sudo apt-get install -y clang libxcb1-dev libx11-dev libwayland-dev libxkbcommon-dev
+      - name: Install Clang toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Install Blood toolchain
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
