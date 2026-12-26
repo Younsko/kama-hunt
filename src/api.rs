@@ -1,5 +1,6 @@
 use crate::clues::{Coord, DbiExportFile, Direction};
 use crate::storage;
+use crate::updater::{self, UpdateInfo};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -17,6 +18,10 @@ pub enum ApiCommand {
         direction: Direction,
         clue_id: i32,
         clue_name_fr: String,
+    },
+    CheckUpdate,
+    InstallUpdate {
+        info: UpdateInfo,
     },
 }
 
@@ -40,6 +45,10 @@ pub enum ApiEvent {
     WorldGraphError {
         error: String,
     },
+    UpdateAvailable(UpdateInfo),
+    UpToDate,
+    UpdateError(String),
+    UpdateInstalledReadyToRestart,
 }
 
 #[derive(Serialize)]
@@ -186,6 +195,29 @@ impl ApiWorker {
                                 let _ = evt_tx.send(ApiEvent::WorldGraphError {
                                     error: format!("WorldGraph indisponible: {}", e),
                                 });
+                            }
+                        }
+                    }
+                    ApiCommand::CheckUpdate => {
+                        match updater::check_latest_release(&agent) {
+                            Ok(Some(info)) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateAvailable(info));
+                            }
+                            Ok(None) => {
+                                let _ = evt_tx.send(ApiEvent::UpToDate);
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateError(e));
+                            }
+                        }
+                    }
+                    ApiCommand::InstallUpdate { info } => {
+                        match updater::download_and_install_update(&agent, &info) {
+                            Ok(_) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateInstalledReadyToRestart);
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateError(e));
                             }
                         }
                     }

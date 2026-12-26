@@ -5,6 +5,7 @@ mod app;
 mod chrono;
 mod clues;
 mod storage;
+mod updater;
 
 use eframe::egui;
 

@@ -8,6 +8,7 @@ use crate::clues::{
     SolverMatch, UserClueOverride, MAX_CLUE_DISTANCE,
 };
 use crate::storage::{self, AppSettings};
+use crate::updater::{self, UpdateInfo};
 use arboard::Clipboard;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Pos2, RichText,
@@ -88,6 +89,11 @@ pub struct KamaHuntApp {
     // Chrono Kamas/h
     chrono: ChronoTracker,
 
+    // Auto-updater
+    update_available: Option<UpdateInfo>,
+    update_checking: bool,
+    update_installing: bool,
+
     // First-frame setup
     did_initial_dock: bool,
 }
@@ -100,6 +106,7 @@ impl KamaHuntApp {
         let overrides = load_user_overrides();
         let db = load_cached_db(overrides);
         let api = ApiWorker::spawn();
+        api.send(ApiCommand::CheckUpdate);
 
         let should_auto_sync = false;
         let clipboard = Clipboard::new().ok();
@@ -129,6 +136,9 @@ impl KamaHuntApp {
             import_path_input: String::new(),
             toast: None,
             chrono: ChronoTracker::load(),
+            update_available: None,
+            update_checking: true,
+            update_installing: false,
             did_initial_dock: false,
         };
 
@@ -259,7 +269,7 @@ impl KamaHuntApp {
         });
     }
 
-    fn process_api_events(&mut self) {
+    fn process_api_events(&mut self, ctx: &egui::Context) {
         for evt in self.api.poll_events() {
             match evt {
                 ApiEvent::SyncStarted => {
@@ -316,6 +326,26 @@ impl KamaHuntApp {
                 ApiEvent::WorldGraphError { error } => {
                     self.wg_pending = false;
                     self.set_toast(error, ACCENT_RED);
+                }
+                ApiEvent::UpdateAvailable(info) => {
+                    self.update_checking = false;
+                    self.update_available = Some(info);
+                }
+                ApiEvent::UpToDate => {
+                    self.update_checking = false;
+                }
+                ApiEvent::UpdateError(err) => {
+                    self.update_checking = false;
+                    self.update_installing = false;
+                    // Only surface toast if user explicitly clicked install or was in Settings
+                    if self.tab == ActiveTab::Settings {
+                        self.set_toast(err, ACCENT_RED);
+                    }
+                }
+                ApiEvent::UpdateInstalledReadyToRestart => {
+                    self.update_installing = false;
+                    storage::save_settings(&self.settings);
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
             }
         }
@@ -1594,6 +1624,28 @@ impl KamaHuntApp {
                     .size(10.0)
                     .color(TEXT_MUTED),
             );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Version : v{}", updater::CURRENT_VERSION))
+                        .size(10.5)
+                        .color(ACCENT_GOLD),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let lbl = if self.update_checking {
+                        "Recherche..."
+                    } else {
+                        "Vérifier MAJ"
+                    };
+                    if ui
+                        .add_enabled(!self.update_checking && !self.update_installing, egui::Button::new(lbl))
+                        .clicked()
+                    {
+                        self.update_checking = true;
+                        self.api.send(ApiCommand::CheckUpdate);
+                    }
+                });
+            });
         });
 
         if changed {
@@ -1604,7 +1656,7 @@ impl KamaHuntApp {
 
 impl eframe::App for KamaHuntApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.process_api_events();
+        self.process_api_events(ctx);
         self.handle_shortcuts(ctx);
 
         // Snap to right edge automatically on first frame if monitor size is known
@@ -1616,7 +1668,7 @@ impl eframe::App for KamaHuntApp {
         }
 
         // Keep timer ticking smoothly when running
-        if self.chrono.running || self.syncing || self.wg_pending {
+        if self.chrono.running || self.syncing || self.wg_pending || self.update_installing {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
 
@@ -1648,6 +1700,54 @@ impl eframe::App for KamaHuntApp {
                         } else {
                             self.render_tabs(ui);
                             ui.add_space(6.0);
+
+                            // 1-click Auto-Update Banner
+                            if let Some(info) = self.update_available.clone() {
+                                Frame::new()
+                                    .fill(Color32::from_rgb(36, 32, 20))
+                                    .stroke(Stroke::new(1.0_f32, ACCENT_GOLD))
+                                    .corner_radius(CornerRadius::same(6))
+                                    .inner_margin(Margin::symmetric(8, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!("MAJ {} dispo", info.version))
+                                                    .strong()
+                                                    .size(11.5)
+                                                    .color(ACCENT_GOLD),
+                                            );
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    let btn_lbl = if self.update_installing {
+                                                        "Installation..."
+                                                    } else {
+                                                        "Mettre à jour"
+                                                    };
+                                                    if ui
+                                                        .add_enabled(
+                                                            !self.update_installing,
+                                                            egui::Button::new(
+                                                                RichText::new(btn_lbl)
+                                                                    .size(11.0)
+                                                                    .strong()
+                                                                    .color(ACCENT_EMERALD),
+                                                            ),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.update_installing = true;
+                                                        self.api.send(ApiCommand::InstallUpdate {
+                                                            info,
+                                                        });
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                                ui.add_space(5.0);
+                            }
 
                             // Toast banner if active
                             if let Some((msg, col, _)) = &self.toast {
