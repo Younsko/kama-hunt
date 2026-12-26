@@ -593,22 +593,45 @@ impl KamaHuntApp {
                         .hint_text("X")
                         .horizontal_align(Align::Center),
                 );
+                if x_resp.gained_focus() {
+                    self.x_input.clear();
+                }
+                if x_resp.lost_focus() && self.x_input.trim().is_empty() {
+                    self.x_input = self.coord.x.to_string();
+                }
+
                 ui.label(RichText::new(",").color(TEXT_MUTED));
+
                 let y_resp = ui.add(
                     TextEdit::singleline(&mut self.y_input)
                         .desired_width(44.0)
                         .hint_text("Y")
                         .horizontal_align(Align::Center),
                 );
+                if y_resp.gained_focus() {
+                    self.y_input.clear();
+                }
+                if y_resp.lost_focus() && self.y_input.trim().is_empty() {
+                    self.y_input = self.coord.y.to_string();
+                }
 
-                if x_resp.changed() || y_resp.changed() {
-                    if let (Ok(x), Ok(y)) = (
-                        self.x_input.trim().parse::<i32>(),
-                        self.y_input.trim().parse::<i32>(),
-                    ) {
-                        self.coord = Coord::new(x, y);
+                if x_resp.changed() {
+                    if let Ok(x) = self.x_input.trim().parse::<i32>() {
+                        self.coord.x = x;
                         self.last_travel = self.coord.travel_command();
                     }
+                }
+                if y_resp.changed() {
+                    if let Ok(y) = self.y_input.trim().parse::<i32>() {
+                        self.coord.y = y;
+                        self.last_travel = self.coord.travel_command();
+                    }
+                }
+
+                if x_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    y_resp.request_focus();
+                } else if y_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    self.focus_search_next_frame = true;
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
